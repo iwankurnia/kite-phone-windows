@@ -30,6 +30,8 @@ public static class Cli
                                                clipboard, vibrate, start-at-sign-in
           show                                 the Phone window
           start                                start KiteOS Phone in the tray if a phone is paired
+          quit                                 quit KiteOS Phone (its windows close, adb stops); returns
+                                               when it has gone, so its folder can be updated
 
         PHONE can be left out: the phone in use (several can be paired, one is used at a time).
         """;
@@ -93,6 +95,8 @@ public static class Cli
                 Connect(start: true).Dispose();
             return 0;
         }
+        if (cmd == "quit")
+            return Quit();
         using var pipe = Connect(start: true);
         if (cmd == "show")
         {
@@ -373,6 +377,30 @@ public static class Cli
             _writer.Dispose();
             stream.Dispose();
         }
+    }
+
+    /// <summary>Asks the resident instance to quit (it is never started for this) and waits until it has gone: its
+    /// single-instance mutex is released only after the agent has stopped, so then nothing holds the folder.</summary>
+    static int Quit()
+    {
+        using (var pipe = TryConnect(500))
+        {
+            if (pipe is null)
+            {
+                Console.WriteLine("KiteOS Phone is not running.");
+                return 0;
+            }
+            pipe.Call("Quit");
+        }
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < until)
+        {
+            if (!Mutex.TryOpenExisting(@"Local\" + Paths.PipeName, out var held))
+                return 0;
+            held.Dispose();
+            Thread.Sleep(200);
+        }
+        throw new CliError("KiteOS Phone did not quit within 20 seconds.");
     }
 
     /// <summary>Connects to the resident instance, starting it in the tray first when needed (up to 10 s).</summary>

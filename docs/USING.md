@@ -44,6 +44,7 @@ From a terminal (in the portable folder):
 KitePhone pair                    # shows the QR code to scan
 KitePhone pair-code ADDR CODE     # "Pair device with pairing code"
 KitePhone connect ADDR            # an already-paired phone at ip:port
+KitePhone quit                    # quit it (windows close, adb stops), e.g. before updating
 KitePhone help                    # every command
 ```
 

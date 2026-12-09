@@ -391,6 +391,18 @@ public static class AgentTests
         Assert.True(set["ok"]!.GetValue<bool>() && r.Agent.State.Settings.ScreenOff);
     }
 
+    public static void PipeQuitAnswersThenQuits()
+    {
+        // KitePhone quit: the instance is asked to quit (the app then stops the agent and adb, as the tray's Quit)
+        var r = Connected();
+        using var pipe = new PipeServer(r.Agent, r.Notifier, "kitephone-test-quit-" + Environment.ProcessId);
+        int asked = 0;
+        pipe.QuitRequested += () => asked++;
+        var answer = JsonNode.Parse(pipe.Handle("""{"method":"Quit"}""").Result)!;
+        Assert.True(answer["ok"]!.GetValue<bool>());
+        Assert.Equal(1, asked);
+    }
+
     public static void CommandLineNames()
     {
         Assert.Equal(("p1", (string?)"com.x"), Cli.ParseAppId(Paths.AppId + ".p1.com.x"));

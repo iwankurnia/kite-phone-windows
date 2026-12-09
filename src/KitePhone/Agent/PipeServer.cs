@@ -38,7 +38,8 @@ public sealed class PipeServer : IDisposable
     /// <summary>The CLI asked for the Phone window (`KitePhone.exe show`, a second start of the app).</summary>
     public event Action? ShowRequested;
 
-    /// <summary>The instance should quit: after RemoveFromThisComputer (the tray's menu quits by itself).</summary>
+    /// <summary>The instance should quit: asked by Quit (KitePhone quit) or after RemoveFromThisComputer (the tray's
+    /// menu quits by itself).</summary>
     public event Action? QuitRequested;
 
     internal static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
@@ -170,6 +171,16 @@ public sealed class PipeServer : IDisposable
     static string Error(string name, string message) =>
         new JsonObject { ["ok"] = false, ["error"] = new JsonObject { ["name"] = name, ["message"] = message } }.ToJsonString(Json);
 
+    /// <summary>Raises QuitRequested on the UI thread once the current answer is on its way (directly when there
+    /// is no UI thread, as in tests).</summary>
+    void RequestQuit()
+    {
+        if (_context is null)
+            QuitRequested?.Invoke();
+        else
+            _context.Post(_ => QuitRequested?.Invoke(), null);
+    }
+
     Task<JsonNode?> OnUiThread(Func<Task<JsonNode?>> call)
     {
         if (_context is null)
@@ -241,10 +252,14 @@ public sealed class PipeServer : IDisposable
             case "ToggleFit": return agent.ToggleFit(Str(a, 0, "phone"), Str(a, 1, "package"));
             case "SetRinger": agent.SetRinger(Str(a, 0, "phone"), Str(a, 1, "mode")); return null;
             case "SetActivePhone": agent.SetActivePhone(Str(a, 0, "phone")); return null;
+            case "Quit":
+                // as the tray's Quit: the agent stops (windows closed, adb's server stopped) once this answer is sent
+                RequestQuit();
+                return null;
             case "RemoveFromThisComputer":
                 await agent.RemoveFromThisComputerAsync(a.Count > 0 && Bool(a, 0, "keepPairings"));
                 // nothing is left to run for: quit once this answer is on its way
-                _context?.Post(_ => QuitRequested?.Invoke(), null);
+                RequestQuit();
                 return null;
             default:
                 throw new PhoneError("BadRequest", $"No method called {method}.");
