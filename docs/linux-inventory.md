@@ -16,7 +16,7 @@ All paths below are relative to the repo root.
 - **There is no `kite-phone-tools` script in the package.** It existed in 1.0.0 and was removed in 1.1.0. Tools are now fetched at build time by `scripts/fetch-phone-tools.sh`, pinned in `scripts/phone-tools.conf`.
 - **`pkexec` is listed in the deb Depends, but no polkit action or `pkexec` call exists anywhere in the package.**
 - The pinned tools are scrcpy 5.0.1 (Linux x86_64 release, SHA-256 pinned). It bundles adb 37 (Google platform-tools r37.0.1), `scrcpy-server` and licences.
-- The companion APK is `kite-phone-companion-1.0.30.apk` from github.com/iwankurnia/kite-phone-companion (SHA-256 pinned). `companion.MIN_VERSION = 30`.
+- The companion APK is `kite-phone-companion-1.0.31.apk` from github.com/iwankurnia/kite-phone-companion (SHA-256 pinned). `companion.MIN_VERSION = 31`.
 - The APK is installed to `/usr/lib/kite/phone/tools/kite-phone-companion.apk`. Override with env `KITE_PHONE_COMPANION`.
 
 **Architecture.** One agent, `kite-phoned`, owns all state and talks to the phones. It is a Python and Gio main loop owning `org.kiteos.Phone1` on the session bus. The GTK Phone app, `phonectl`, the shell's quick settings and the taskbar are thin clients.
