@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- KiteOS Phone for Windows: one portable exe (agent in the tray, the Phone window, app frames, CLI).
+       Publish: dotnet publish -c Release  ->  bin\Release\net10.0-windows10.0.19041.0\win-x64\publish\KitePhone.exe
+       The portable folder is KitePhone.exe + tools\ (scrcpy, adb, scrcpy-server, companion APK), see tools\fetch-tools.ps1. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KitePhone</AssemblyName>
+    <RootNamespace>KitePhone</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>KiteOS Phone</Product>
+    <Company>KiteOS</Company>
+    <Copyright>Copyright (c) 2026 KiteOS contributors</Copyright>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- WFO0003: the DPI setting lives in app.manifest (WPF reads it); WinForms would like it in code. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <ApplicationIcon>Assets/KitePhone.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF and WinForms both define Application, MessageBox, ...: WinForms is used only for the tray icon,
+         always written out in full (System.Windows.Forms.NotifyIcon). -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+</Project>

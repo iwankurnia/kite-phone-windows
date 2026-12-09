@@ -1,0 +1,144 @@
+// The Apps tab (KiteOS kite-phone build_apps' right side, fill_apps): "Apps" stays at the top while the grid
+// scrolls (Start's line and soft shadow once the grid has moved under it), a search box, the rescan (turning
+// while the agent reads the apps), and 48 px tiles; a click opens the app in its own window.
+using System.Windows;
+using KitePhone.Core;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace KitePhone.UI;
+
+internal sealed class AppsPage : UserControl
+{
+    readonly IPageHost host;
+    readonly SearchBox search = new("Search apps");
+    readonly Button again;
+    readonly WrapPanel tiles = new() { Orientation = Orientation.Horizontal };
+    readonly TextBlock empty = Ui.Text("", TextKind.Muted, wrap: true);
+    readonly ScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    readonly Border line = new() { Height = 1 };
+    readonly Border shade = new() { Height = 8, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    IReadOnlyList<AppEntry> apps = [];
+    PhoneInfo? phone;
+    string? look;                       // what the grid shows now (KiteOS apps_look)
+    string? appsFor;
+
+    public AppsPage(IPageHost host)
+    {
+        this.host = host;
+        var title = Ui.Text("Apps", TextKind.Title);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        again = Ui.RoundButton(Ui.GRefresh, "Read the phone's apps again", (_, _) =>
+        {
+            if (phone is null) return;
+            Ui.Spin((FrameworkElement)again!.Content, true);
+            try { host.Agent.RefreshApps(phone.Id); }
+            catch (PhoneError e) { host.Note(e.Message, "error"); Ui.Spin((FrameworkElement)again.Content, false); }
+        });
+        again.Margin = new Thickness(6, 0, 0, 0);
+        search.Changed += () => Fill(force: false);
+        var head = new DockPanel { Margin = new Thickness(24, 16, 24, 10) };
+        var right = new StackPanel { Orientation = Orientation.Horizontal };
+        right.Children.Add(search);
+        right.Children.Add(again);
+        DockPanel.SetDock(right, Dock.Right);
+        head.Children.Add(right);
+        head.Children.Add(title);
+        line.SetResourceReference(Border.BackgroundProperty, "DividerStrokeColorDefaultBrush");
+        line.Opacity = 0;
+        shade.Background = new LinearGradientBrush(Color.FromArgb(0x14, 0, 0, 0), Color.FromArgb(0, 0, 0, 0), 90);
+
+        empty.TextAlignment = TextAlignment.Center;
+        empty.HorizontalAlignment = HorizontalAlignment.Center;
+        empty.Margin = new Thickness(24, 24, 24, 0);
+        empty.MaxWidth = 520;
+        var body = new StackPanel { Margin = new Thickness(20, 4, 20, 20) };
+        body.Children.Add(empty);
+        body.Children.Add(tiles);
+        scroller.Content = body;
+        scroller.ScrollChanged += (_, _) =>
+        {
+            bool under = scroller.VerticalOffset > 0;
+            line.Opacity = under ? 1 : 0;
+            shade.Visibility = under ? Visibility.Visible : Visibility.Collapsed;
+        };
+
+        var g = new Grid();
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        g.Children.Add(head);
+        Grid.SetRow(line, 1);
+        g.Children.Add(line);
+        Grid.SetRow(scroller, 2);
+        g.Children.Add(scroller);
+        Grid.SetRow(shade, 2);
+        g.Children.Add(shade);
+        Content = g;
+    }
+
+    /// <summary>The phone and its apps from the state (KiteOS show_phone + on_apps).</summary>
+    public void Show(PhoneInfo ph, IReadOnlyList<AppEntry> list)
+    {
+        bool first = apps.Count == 0 || appsFor != ph.Id;
+        phone = ph;
+        apps = list;
+        appsFor = ph.Id;
+        // the Apps tab's rescan turns while the agent reads the apps
+        Ui.Spin((FrameworkElement)again.Content, ph.Refreshing);
+        Fill(force: false);
+        if (first && list.Count > 0) scroller.ScrollToTop();
+    }
+
+    /// <summary>The icon of a package of the phone in use, for What is playing.</summary>
+    public string IconOf(string package) => apps.FirstOrDefault(a => a.Package == package)?.Icon ?? "";
+
+    void Fill(bool force)
+    {
+        string term = search.Term.ToLowerInvariant();
+        var shown = apps.Where(a => term.Length == 0 || a.Label.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+                                    a.Package.Contains(term, StringComparison.Ordinal)).ToList();
+        bool connected = phone is { Connected: true };
+        // the same tiles as now: nothing redrawn (the agent says Changed after every status read)
+        string now = $"{connected}|{phone?.Refreshing}|{apps.Count > 0}|" +
+                     string.Join("\n", shown.Select(a => $"{a.Package}\t{a.Label}\t{a.Icon}"));
+        if (!force && now == look) return;
+        look = now;
+        tiles.Children.Clear();
+        if (!connected)
+        {
+            // no apps while the phone is away (KiteOS, owner 2026-12-07), as in Start
+            shown = [];
+            empty.Text = "The phone is not connected. Its apps show here when it is.";
+        }
+        else if (apps.Count == 0)
+            empty.Text = phone!.Refreshing ? "Reading the phone's apps..." : "The phone's apps show here once it is connected.";
+        else if (shown.Count == 0)
+            empty.Text = "No app is called that.";
+        empty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var a in shown) tiles.Children.Add(Tile(a));
+    }
+
+    Button Tile(AppEntry a)
+    {
+        var box = new StackPanel { Width = Ui.Px(92) };
+        var img = new Image
+        {
+            Width = 48, Height = 48, HorizontalAlignment = HorizontalAlignment.Center,
+            Source = Images.Icon(a.Icon, 48, this) ?? Images.GenericPhone,
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        box.Children.Add(img);
+        var name = Ui.Text(a.Label);
+        name.TextAlignment = TextAlignment.Center;
+        name.HorizontalAlignment = HorizontalAlignment.Center;
+        name.MaxWidth = Ui.Px(88);
+        name.Margin = new Thickness(0, 6, 0, 0);
+        box.Children.Add(name);
+        var b = new Button { Content = box, ToolTip = a.Label, Margin = new Thickness(2) };
+        b.SetResourceReference(StyleProperty, "KiteTile");
+        Ui.AutomationName(b, a.Label);
+        b.Click += (_, _) => host.Launch(a.Package);
+        return b;
+    }
+}

@@ -1,0 +1,10 @@
+bin/
+obj/
+build/*/bin/
+build/*/obj/
+tools/dl/
+tools/scrcpy/
+tools/bundle/
+*.user
+.vs/
+out/

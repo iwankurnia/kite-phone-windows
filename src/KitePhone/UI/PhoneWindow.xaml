@@ -1,0 +1,45 @@
+<!-- KiteOS Phone's window (KiteOS kite-phone PhoneWindow): laid out as Windows 11's Phone Link, the phone in a
+     column at the left, its apps, photos, files and app manager at the right, the tabs as a pill group in the
+     title bar's true centre. Built in code (PhoneWindow.xaml.cs and the page classes); this file holds the
+     frame: the title bar drawn into the window's own frame (WindowChrome), the banners, the pages. -->
+<Window x:Class="KitePhone.UI.PhoneWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Phone" Width="1080" Height="760" MinWidth="980" MinHeight="600"
+        WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <ResourceDictionary Source="Styles.xaml" />
+    </Window.Resources>
+    <WindowChrome.WindowChrome>
+        <WindowChrome x:Name="Chrome" CaptionHeight="48" GlassFrameThickness="-1" UseAeroCaptionButtons="True"
+                      ResizeBorderThickness="6" CornerRadius="0" />
+    </WindowChrome.WindowChrome>
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="TitleRow" Height="48" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- the title bar: the app (or Back) at the left, the tabs in the true centre, the caption buttons
+             (drawn by Windows) at the right -->
+        <Grid x:Name="TitleBar">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel x:Name="TitleLeft" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" />
+            <ContentControl x:Name="TabsHost" Grid.Column="1" VerticalAlignment="Center" Focusable="False"
+                            WindowChrome.IsHitTestVisibleInChrome="True" />
+        </Grid>
+
+        <!-- the newest message, then a note for each other device (KiteOS banner_box) -->
+        <StackPanel x:Name="BannerBox" Grid.Row="1" Margin="16,0,16,0">
+            <StackPanel x:Name="MsgBox" />
+            <StackPanel x:Name="OtherBox" />
+        </StackPanel>
+
+        <Grid x:Name="Pages" Grid.Row="2" Margin="0,8,0,0" />
+    </Grid>
+</Window>

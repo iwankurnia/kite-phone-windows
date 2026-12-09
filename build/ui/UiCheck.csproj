@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Builds the Phone window (src/KitePhone/UI) on its own against the seams, with a demo exe on fakes.
+       Build quietly with dotnet build; the demo exe's switches are listed in Demo/DemoMain.cs. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>UiCheck</AssemblyName>
+    <RootNamespace>KitePhone</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <StartupObject>KitePhone.Demo.DemoMain</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/KitePhone/Contracts.cs" Link="Seams/Contracts.cs" />
+    <Compile Include="../../src/KitePhone/Core/**/*.cs" Link="Seams/Core/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../../src/KitePhone/UI/**/*.cs" Link="UI/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Page Include="../../src/KitePhone/UI/**/*.xaml" Link="UI/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- stand-in for the agent's QR encoder (Agent/QrCode.cs, written at the same time) -->
+    <Compile Include="QrCodeStub.cs" />
+    <Compile Include="Demo/**/*.cs" />
+  </ItemGroup>
+
+</Project>

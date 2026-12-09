@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Builds the agent (src/KitePhone/Agent) on its own against the seams, with fakes for the Windows side and a
+       console demo that talks to a phone or the emulator on adb's port 5039 (see Demo/Program.cs).
+       dotnet build build/agent/AgentCheck.csproj (quiet)
+       dotnet run, project build/agent/AgentCheck.csproj -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>AgentCheck</AssemblyName>
+    <RootNamespace>KitePhone</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../../src/KitePhone/Contracts.cs" />
+    <Compile Include="../../src/KitePhone/Core/**/*.cs" />
+    <Compile Include="../../src/KitePhone/Agent/**/*.cs" />
+    <Compile Include="Demo/**/*.cs" />
+    <Compile Include="../../tests/KitePhone.Tests/WinFakes.cs" />
+  </ItemGroup>
+
+</Project>
