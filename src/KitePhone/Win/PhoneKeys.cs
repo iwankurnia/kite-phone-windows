@@ -1,15 +1,18 @@
-// KiteOS kite-phone-keys.cpp on Windows: while one of our app frames is the foreground window, Up and Down
-// with no Shift, Ctrl, Alt or Windows key held become one mouse-wheel step over the phone's picture (TikTok,
-// Reels and Shorts go to the next or previous video, lists scroll): Android apps react to the wheel scrcpy
-// sends, not to arrow keys. The key itself is taken, press and release. Held: a step again after 400 ms,
-// then every 120 ms (the key no longer reaches scrcpy, so its own repeat does not run).
+// KiteOS kite-phone-keys.cpp on Windows: while one of our app frames is the foreground window, the keys
+// PhoneKeymap names are taken (press and release) and do what it says (owner, 2026-12-09): with a video in
+// the frame, Up / Down a swipe on the phone, Space play / pause (a tap in the middle with no player), Left /
+// Right rewind / fast-forward; in every frame Ctrl+Up / Ctrl+Down one mouse-wheel step; everywhere else,
+// and while the app's focus is a text field, the keys are the app's. Held: again after 400 ms, then
+// every 350 ms (swipes, seeking) or 120 ms (wheel steps); Space does not repeat (the key no longer reaches
+// scrcpy, so its own repeat does not run).
 //
 // The same hook gives the frame F11 (full screen and back, as kite-decor's F11) and Alt+F4 (close the
 // frame, not only scrcpy): the keyboard focus is in scrcpy's window, another process's, so these keys
 // would otherwise go to scrcpy.
 //
 // Battery: the hook is installed only while at least one frame is open; a few comparisons per key press;
-// the repeat timer runs only while Up or Down is held in a frame.
+// the repeat timer runs only while a key is held in a frame, the swipe's 8 ms timer only for its 200 ms.
+using KitePhone.Core;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using static KitePhone.Win.Native;
@@ -18,14 +21,13 @@ namespace KitePhone.Win;
 
 internal static class PhoneKeys
 {
-    const int FIRST_REPEAT_MS = 400;          // KiteOS FIRST_REPEAT_MS
-    const int REPEAT_MS = 120;                // KiteOS REPEAT_MS
     const uint LLKHF_UP = 0x80;
 
     static readonly List<AppFrame> frames = [];
     static readonly LowLevelKeyboardProc proc = OnKey;   // kept alive while hooked
     static IntPtr hook;
-    static int held;                           // VK_UP or VK_DOWN, taken and held
+    static int held;                           // the key taken and held
+    static PhoneKeyDecision heldWhat;          // what it does
     static AppFrame? heldFrame;
     static readonly HashSet<int> swallowUp = [];   // other keys whose press we took (F11, F4)
     static DispatcherTimer? delay, repeat;
@@ -68,6 +70,7 @@ internal static class PhoneKeys
     static void Stop()
     {
         held = 0;
+        heldWhat = default;
         heldFrame = null;
         delay?.Stop();
         repeat?.Stop();
@@ -105,21 +108,27 @@ internal static class PhoneKeys
             return swallowUp.Remove(vk);
         }
 
-        if (vk is VK_UP or VK_DOWN)
+        if (PhoneKeymap.Handles(vk))
         {
             if (held == vk)
                 return true;                    // the system's own repeat: ours runs instead
-            if (Held(VK_SHIFT) || Held(VK_CONTROL) || Held(VK_MENU) || Held(VK_LWIN) || Held(VK_RWIN))
-                return false;
             var f = Foreground();
             if (f is null || !f.HasPicture)
                 return false;
+            var d = PhoneKeymap.Decide(vk, Held(VK_CONTROL),
+                Held(VK_SHIFT) || Held(VK_MENU) || Held(VK_LWIN) || Held(VK_RWIN), PhoneKeymap.StateOf(f.AppId));
+            if (d.Action == PhoneKeyAction.Pass)
+                return false;
             Stop();
             held = vk;
+            heldWhat = d;
             heldFrame = f;
-            f.ScrollStep(vk == VK_UP);
-            delay ??= NewTimer(FIRST_REPEAT_MS, OnDelay);
-            delay.Start();
+            Act(f);
+            if (d.Repeats)
+            {
+                delay ??= NewTimer(PhoneKeymap.FirstRepeatMs, OnDelay);
+                delay.Start();
+            }
             return true;
         }
 
@@ -149,6 +158,25 @@ internal static class PhoneKeys
         return false;
     }
 
+    static void Act(AppFrame f)
+    {
+        switch (heldWhat.Action)
+        {
+            case PhoneKeyAction.Swipe:
+                f.SwipeStep(held == VK_DOWN);
+                break;
+            case PhoneKeyAction.Wheel:
+                f.ScrollStep(held == VK_UP);
+                break;
+            case PhoneKeyAction.Media when heldWhat.Media is { } key:
+                f.MediaKey(key);
+                break;
+            case PhoneKeyAction.Tap:
+                f.TapMiddle();
+                break;
+        }
+    }
+
     static DispatcherTimer NewTimer(int ms, EventHandler tick)
     {
         var t = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(ms) };
@@ -161,7 +189,9 @@ internal static class PhoneKeys
         delay!.Stop();
         if (held == 0)
             return;
-        repeat ??= NewTimer(REPEAT_MS, OnRepeat);
+        repeat ??= NewTimer(PhoneKeymap.RepeatMs, OnRepeat);
+        repeat.Interval = TimeSpan.FromMilliseconds(
+            heldWhat.Action == PhoneKeyAction.Wheel ? PhoneKeymap.WheelRepeatMs : PhoneKeymap.RepeatMs);
         repeat.Start();
         OnRepeat(null, EventArgs.Empty);
     }
@@ -174,6 +204,6 @@ internal static class PhoneKeys
             Stop();
             return;
         }
-        f.ScrollStep(held == VK_UP);
+        Act(f);
     }
 }

@@ -127,9 +127,12 @@ public interface IAppFrame
     event Action<int, int>? Resized;
     event Action? BackPressed;
     event Action? FitPressed;
-    /// <summary>Up / Down pressed with no modifiers while this frame is active: one wheel notch
-    /// (true = up). The frame already tries a real wheel event over the picture; the agent may fall back.</summary>
+    /// <summary>Ctrl+Up / Ctrl+Down while this frame is active: one wheel notch (true = up), already sent
+    /// over the picture (plain Up / Down swipe with a video: PhoneKeymap).</summary>
     event Action<bool>? ScrollKey;
+    /// <summary>Space, Left or Right while this frame is active and shows a video with a media player (and is
+    /// not being typed in): the phone's media key to send (play-pause, rewind, fast-forward; PhoneKeymap).</summary>
+    event Action<string>? MediaKeyPressed;
     /// <summary>The person closed the frame (title-bar ×, Alt+F4, taskbar). Not raised by Close().</summary>
     event Action? ClosedByUser;
 }

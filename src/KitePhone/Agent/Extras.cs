@@ -115,6 +115,7 @@ public sealed partial class PhoneAgent
     void EventsOff(string phoneId)
     {
         _ringerKnown.Remove(phoneId);
+        PhoneKeymap.SetApps(phoneId, null);
         if (_events.Remove(phoneId, out var entry))
             entry.Stop();
     }
@@ -124,6 +125,7 @@ public sealed partial class PhoneAgent
         if (entry is null || _events.GetValueOrDefault(phoneId) != entry || entry.Stopping)
             return;
         _events.Remove(phoneId);
+        PhoneKeymap.SetApps(phoneId, null);
         // it ended by itself with the phone still there (the companion was updated, a hiccup): again in a while
         Once(StreamRestart, () =>
         {
@@ -138,7 +140,12 @@ public sealed partial class PhoneAgent
             return;
         switch (ev.Type)
         {
+            case "apps":
+                PhoneKeymap.SetApps(phoneId, ev.Apps);
+                return;
             case "hello" or "ringer":
+                if (ev.Type == "hello")
+                    PhoneKeymap.SetApps(phoneId, ev.Apps);   // null: an older companion, keys left alone
                 RingerNow(phoneId, ev.Ringer);
                 return;
             case "removed":

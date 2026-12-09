@@ -1,6 +1,7 @@
 // The KiteOS companion app on the phone (KiteOS kitephone/companion.py; repo iwankurnia/kite-phone-companion).
 // It has no internet permission; only adb's shell may use it (it asks for android.permission.DUMP). Its content
 // provider is read with `adb exec-out content read --uri ...`; the computer talks to it with explicit broadcasts.
+using KitePhone.Core;
 using System.Buffers.Binary;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -23,6 +24,9 @@ internal sealed record PhoneEvent(string Type)
     public long When { get; init; }
     public IReadOnlyList<NoteAction> Actions { get; init; } = [];
     public string? Picture { get; init; }
+    /// <summary>hello and apps (companion 1.0.29+): what the apps shown here are doing; null in a hello from
+    /// an older companion that does not say it.</summary>
+    public ShownApps? Apps { get; init; }
 }
 
 internal sealed record CompanionMedia(int Total, int Offset, IReadOnlyList<MediaItem> Items);
@@ -224,18 +228,36 @@ internal static partial class Companion
         ? (v.TryGetValue<long>(out var l) ? l : (long)v.GetValue<double>())
         : n is JsonValue s && s.GetValueKind() == JsonValueKind.String && long.TryParse(s.GetValue<string>(), out var p) ? p : 0;
 
+    /// <summary>KiteOS companion.shown_apps: what the apps shown here are doing.</summary>
+    static ShownApps AppsOf(JsonObject o) => new(PackagesOf(o["typing"]), PackagesOf(o["players"]), PackagesOf(o["videos"]));
+
+    /// <summary>KiteOS companion.packages_of: package names only, sorted; empty when it is not a list.</summary>
+    static List<string> PackagesOf(JsonNode? n) => n is JsonArray list
+        ? list.OfType<JsonValue>()
+            .Where(v => v.GetValueKind() == JsonValueKind.String)
+            .Select(v => v.GetValue<string>())
+            .Where(p => p.Length is > 0 and <= 200 && p.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_'))
+            .Distinct().Order(StringComparer.Ordinal).ToList()
+        : [];
+
     /// <summary>KiteOS companion.parse_event: one line of the events stream, or null for anything else.</summary>
     public static PhoneEvent? ParseEvent(string? line)
     {
         if (line is null || Json(line) is not JsonObject doc)
             return null;
         var type = JsonFiles.Str(doc["type"]);
-        if (type is not ("hello" or "posted" or "removed" or "ringer"))
+        if (type is not ("hello" or "posted" or "removed" or "ringer" or "apps"))
             return null;
+        if (type == "apps")
+            return new PhoneEvent("apps") { Apps = AppsOf(doc) };
         if (type is "hello" or "ringer")
         {
             var mode = JsonFiles.Str(doc[type == "hello" ? "ringer" : "mode"]);
-            return new PhoneEvent(type) { Ringer = RingerModes.Contains(mode) ? mode : null };
+            return new PhoneEvent(type)
+            {
+                Ringer = RingerModes.Contains(mode) ? mode : null,
+                Apps = type == "hello" && doc["apps"] is JsonObject apps ? AppsOf(apps) : null,
+            };
         }
         var key = JsonFiles.Str(doc["key"]);
         if (key.Length == 0)

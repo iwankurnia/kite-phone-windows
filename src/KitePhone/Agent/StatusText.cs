@@ -181,7 +181,7 @@ internal static partial class StatusText
         return null;
     }
 
-    public static readonly string[] MediaKeys = ["play-pause", "next", "previous"];
+    public static readonly string[] MediaKeys = ["play-pause", "next", "previous", "rewind", "fast-forward"];   // the last two: Left and Right in an app frame
 
     /// <summary>`adb shell` words for a media key, or null.</summary>
     public static string[]? MediaKeyArgs(string key) => MediaKeys.Contains(key) ? ["cmd", "media_session", "dispatch", key] : null;

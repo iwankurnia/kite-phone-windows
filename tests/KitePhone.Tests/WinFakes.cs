@@ -39,6 +39,7 @@ internal sealed class FakeFrame(string appId) : IAppFrame
     public event Action? BackPressed;
     public event Action? FitPressed;
     public event Action<bool>? ScrollKey;
+    public event Action<string>? MediaKeyPressed;
     public event Action? ClosedByUser;
 
     public void UserCloses()
@@ -56,6 +57,8 @@ internal sealed class FakeFrame(string appId) : IAppFrame
         BackPressed?.Invoke();
         ScrollKey?.Invoke(true);
     }
+
+    public void PressMediaKey(string key) => MediaKeyPressed?.Invoke(key);
 }
 
 internal sealed class FakeLinks : IShellLinks
