@@ -289,6 +289,30 @@ public static class AgentTests
         Assert.Equal("BadSetting", Assert.Throws<PhoneError>(() => r.Agent.SetSetting("evil", true)).Name);
     }
 
+    public static void SignInEntryFollowsAMovedFolder()
+    {
+        // a paired phone, and the sign-in entry names another folder (the fake reads that as off): written again
+        var moved = new Rig();
+        moved.Agent.Reg.Add("p1", "Phone", "S1", "16");
+        moved.Agent.Start();
+        Assert.True(moved.Autostart.IsOn);
+        moved.Agent.Stop();
+
+        // switched off by the user: left off
+        var off = new Rig();
+        off.Agent.Reg.Add("p1", "Phone", "S1", "16");
+        off.Agent.SetSetting("start_at_sign_in", false);
+        off.Agent.Start();
+        Assert.False(off.Autostart.IsOn);
+        off.Agent.Stop();
+
+        // no phone paired: nothing to start for
+        var none = new Rig();
+        none.Agent.Start();
+        Assert.False(none.Autostart.IsOn);
+        none.Agent.Stop();
+    }
+
     public static void FitSwitchReopensTheAppTheOtherWay()
     {
         var r = Connected();

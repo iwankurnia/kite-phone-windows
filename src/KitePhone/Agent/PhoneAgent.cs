@@ -177,6 +177,10 @@ public sealed partial class PhoneAgent : IPhoneAgent
         {
             AgentLog.Write("app shortcut: " + e.Message);
         }
+        // the portable folder may have moved since the sign-in entry was written: it follows this exe again
+        // (only rewritten when it names another path; left alone when the user switched it off)
+        if (Reg.Count > 0 && _settings.StartAtSignIn)
+            SetAutostart(true);
         if (Reg.Count > 0 && Installed)
         {
             EnsureTracking();
