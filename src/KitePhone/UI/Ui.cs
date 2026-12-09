@@ -508,3 +508,20 @@ internal sealed class Banner : Border
         Child = g;
     }
 }
+
+/// <summary>
+/// A capsule's corner radius: half the element's height. WPF, unlike CSS, does not cap a large radius at half
+/// the height but scales the corners into an ellipse, so pills bind their CornerRadius to ActualHeight via this.
+/// </summary>
+public sealed class PillRadius : System.Windows.Data.IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        new CornerRadius(value is double h && h > 0 ? h / 2 : 0);
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) =>
+        throw new NotSupportedException();
+
+    /// <summary>Keeps a border built in code a capsule as its height changes.</summary>
+    public static void Keep(Border border) =>
+        border.SizeChanged += (_, e) => border.CornerRadius = new CornerRadius(e.NewSize.Height / 2);
+}

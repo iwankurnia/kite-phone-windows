@@ -566,7 +566,7 @@ internal sealed class TileView : Grid
     };
     readonly Border badge = new()
     {
-        CornerRadius = new CornerRadius(999), Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(6),
+        Padding = new Thickness(7, 2, 7, 2), Margin = new Thickness(6),
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
         Background = new SolidColorBrush(Color.FromArgb(0x8C, 0, 0, 0)),
     };
@@ -598,6 +598,7 @@ internal sealed class TileView : Grid
         badgeText.FontSize = Ui.Px(11);
         row.Children.Add(badgeText);
         badge.Child = row;
+        PillRadius.Keep(badge);
         Children.Add(badge);
         ring.SetResourceReference(Border.BorderBrushProperty, "AccentFillColorDefaultBrush");
         Children.Add(ring);
