@@ -244,8 +244,11 @@ public sealed class PipeServer : IDisposable
             case "Forget": agent.Forget(Str(a, 0, "phone")); return null;
             case "Disconnect": agent.Disconnect(Str(a, 0, "phone")); return null;
             case "SetSetting": agent.SetSetting(Str(a, 0, "name"), Bool(a, 1, "value")); return null;
+            case "Keys": return JsonValue.Create("What the phones said:\n" + PhoneKeymap.Shown() +
+                                                 (PhoneKeymap.Describe?.Invoke() ?? "No phone windows are open.\n"));
             case "GetPhoneStatus": return Node(agent.GetPhoneStatus(Str(a, 0, "phone")));
             case "Reconnect": agent.Reconnect(Str(a, 0, "phone")); return null;
+            case "RestartConnection": agent.RestartConnection(); return null;
             case "SwitchToWifi": await agent.SwitchToWifiAsync(Str(a, 0, "phone")); return null;
             case "MirrorScreen": await agent.MirrorScreenAsync(Str(a, 0, "phone")); return null;
             case "MediaKey": agent.MediaKey(Str(a, 0, "phone"), Str(a, 1, "key")); return null;

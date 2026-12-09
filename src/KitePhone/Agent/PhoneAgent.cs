@@ -435,6 +435,47 @@ public sealed partial class PhoneAgent : IPhoneAgent
         return keep ? "phone" : "window";
     }
 
+    // ------------------------------------------------------------------ the window in front (FOCUS)
+    (string Phone, string Package) _focusWant = ("", ""), _focusSent = ("", "");
+    long _focusTimer;
+
+    /// <summary>A phone app's frame came to the front or left it. Said to the phone a moment later (switching from
+    /// one phone window to another is one change, not two), and only when it changed. Battery: one adb broadcast
+    /// per switch; the phone then looks once a second at that one window only, and at none while no phone window is
+    /// in front.</summary>
+    internal void FrameActive(string phoneId, string package, bool active)
+    {
+        if (active)
+            _focusWant = (phoneId, package);
+        else if (_focusWant == (phoneId, package))
+            _focusWant = (phoneId, "");
+        else
+            return;                    // another frame is already in front
+        Cancel(ref _focusTimer);
+        _focusTimer = Later(FocusSettle, () =>
+        {
+            _focusTimer = 0;
+            SendFocus();
+            return false;
+        });
+    }
+
+    void SendFocus()
+    {
+        var want = _focusWant;
+        if (want == _focusSent)
+            return;
+        // the phone that had a window in front hears "none" when another phone's comes forward
+        if (_focusSent.Phone.Length > 0 && _focusSent.Phone != want.Phone && SerialOf(_focusSent.Phone) is { } old)
+            Rt.Background(() => Adb.Shell(old, 10, Companion.FocusArgs("")));
+        _focusSent = want;
+        if (want.Phone.Length > 0 && SerialOf(want.Phone) is { } serial)
+            Rt.Background(() => Adb.Shell(serial, 10, Companion.FocusArgs(want.Package)));
+    }
+
+    /// <summary>How long a frame change settles before the phone is told.</summary>
+    internal const double FocusSettle = 0.15;
+
     public void MediaKey(string phoneId, string key)
     {
         Touch();

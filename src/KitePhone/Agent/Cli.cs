@@ -24,6 +24,8 @@ public static class Cli
           reconnect [PHONE]                    try to reach a phone that is away, now
           screen [PHONE]                       the phone's own screen in a window
           status [PHONE]                       battery, Wi-Fi, mobile network and the link
+          restart-adb                          restart the connection (adb's server) and look for the phone again
+          keys                                 what the phone keys see in each open window
           fit APP-ID                           switch an app between following its window and the phone's
                                                own size (APP-ID: KiteOS.Phone.<phone>.<package>)
           set SETTING on|off                   screen-off, sound, prefer-cable, link, notifications,
@@ -150,6 +152,12 @@ public static class Cli
                 Told(pipe, hasConsole, () => pipe.Call("MirrorScreen", phone));
                 return 0;
             }
+            case "restart-adb":
+                pipe.Call("RestartConnection");
+                return 0;
+            case "keys":
+                Console.Write(Str(pipe.Call("Keys")));
+                return 0;
             case "status":
             {
                 var st = pipe.Call("GetPhoneStatus", Pick(phones, rest).Phone) as JsonObject;

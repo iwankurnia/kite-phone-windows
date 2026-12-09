@@ -72,6 +72,7 @@ public sealed partial class AppFrame : IAppFrame
     public event Action? FitPressed;
     public event Action<bool>? ScrollKey;
     public event Action<string>? MediaKeyPressed;
+    public event Action<bool>? ActiveChanged;
     public event Action? ClosedByUser;
 
     internal IntPtr Handle => hwnd;
@@ -405,6 +406,7 @@ public sealed partial class AppFrame : IAppFrame
         titleText.SetResourceReference(TextBlock.ForegroundProperty, key);
         foreach (var b in new[] { back, fit, full, min, max, close })
             b.SetResourceReference(Control.ForegroundProperty, key);
+        ActiveChanged?.Invoke(active);
         if (active)
         {
             // after WPF has put its own keyboard focus back: the keys go to the phone

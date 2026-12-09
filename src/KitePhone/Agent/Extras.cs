@@ -145,7 +145,13 @@ public sealed partial class PhoneAgent
                 return;
             case "hello" or "ringer":
                 if (ev.Type == "hello")
+                {
                     PhoneKeymap.SetApps(phoneId, ev.Apps);   // null: an older companion, keys left alone
+                    // a new stream: the phone has forgotten which window is in front
+                    if (_focusSent.Phone == phoneId)
+                        _focusSent = ("", "");
+                    SendFocus();
+                }
                 RingerNow(phoneId, ev.Ringer);
                 return;
             case "removed":

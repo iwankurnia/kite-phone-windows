@@ -444,6 +444,28 @@ public sealed partial class PhoneAgent
     }
 
     /// <summary>The Phone app's Reconnect: try now; say so if the phone cannot be reached.</summary>
+    public void RestartConnection()
+    {
+        Touch();
+        StopTracking();
+        if (_remoteServer)
+        {
+            EnsureTracking();          // not ours to stop: look again only
+            return;
+        }
+        Say("info", "Restarting the connection to the phone…");
+        Rt.Background(() =>
+        {
+            Adb.KillServer();
+            Rt.Post(() =>
+            {
+                _live = [];
+                Changed_();
+                EnsureTracking();      // starts adb's server again
+            });
+        });
+    }
+
     public void Reconnect(string phoneId)
     {
         Touch();

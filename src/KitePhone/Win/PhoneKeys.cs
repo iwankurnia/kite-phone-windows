@@ -32,8 +32,27 @@ internal static class PhoneKeys
     static readonly HashSet<int> swallowUp = [];   // other keys whose press we took (F11, F4)
     static DispatcherTimer? delay, repeat;
 
+    /// <summary>`KitePhone keys`: each open frame as the hook sees it.</summary>
+    static string Describe() => System.Windows.Application.Current.Dispatcher.Invoke(() =>
+    {
+        if (frames.Count == 0)
+            return "No phone windows are open.\n";
+        var fg = Foreground();
+        var text = $"Key hook {(hook != IntPtr.Zero ? "on" : "OFF")}; in front: {(fg is null ? "not a phone window" : fg.AppId)}\n";
+        foreach (var f in frames)
+        {
+            var st = PhoneKeymap.StateOf(f.AppId);
+            var up = PhoneKeymap.Decide(VK_DOWN, false, false, st).Action;
+            var space = PhoneKeymap.Decide(0x20, false, false, st).Action;
+            text += $"  {f.AppId}: picture {(f.HasPicture ? "yes" : "NO")}, known {st.Known}, typing {st.Typing}, " +
+                    $"player {st.Player}, video {st.Video} -> Down {up}, Space {space}\n";
+        }
+        return text;
+    });
+
     public static void Register(AppFrame f)
     {
+        PhoneKeymap.Describe ??= Describe;
         if (!frames.Contains(f))
             frames.Add(f);
         if (hook == IntPtr.Zero)

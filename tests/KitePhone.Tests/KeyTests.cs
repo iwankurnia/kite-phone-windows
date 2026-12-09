@@ -73,6 +73,10 @@ public static class KeyTests
             Assert.Equal(default(PhoneAppState), StateOf("phone.aq1.screen"));            // the mirror: never known
             Assert.Equal(default(PhoneAppState), StateOf("phone.other.com.whatsapp"));    // that phone says nothing
             Assert.Equal(default(PhoneAppState), StateOf("phone.A!1.com.whatsapp"));      // not a phone id
+            // this app's own frames: the id they really carry
+            Assert.Equal(new PhoneAppState(true, false, true, true), StateOf(Paths.AppIdFor("aq1", "com.google.android.youtube")));
+            Assert.Equal(new PhoneAppState(true, true, false, false), StateOf(Paths.AppIdFor("aq1", "com.whatsapp")));
+            Assert.Equal(default(PhoneAppState), StateOf(Paths.ScreenAppId("aq1")));
         }
         finally
         {

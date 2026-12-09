@@ -40,6 +40,24 @@ public static class CoreTests
         Assert.Equal("device", p.Feed($"{b2.Length:x4}{b2}{b3.Length:x4}{b3}")![0].State);   // the newer wins
     }
 
+    /// <summary>adb's real stream on Windows, as read from the owner's laptop (2026-12-10): "\r\n" line ends, lengths
+    /// that count only "\n", and the phone arriving in the second and third blocks of a fresh server.</summary>
+    public static void TrackWindowsLineEnds()
+    {
+        const string serial = "adb-357787510082895-tzVvEL._adb-tls-connect._tcp";
+        var p = new TrackParser();
+        Assert.Equal(0, p.Feed("0000")!.Count);
+        var offline = p.Feed($"0048{serial} offline transport_id:1\r\n");
+        Assert.True(offline is [{ Serial: serial, State: "offline" }]);
+        var device = p.Feed($"006f{serial} device product:SH-M33 model:SH_M33 device:Lyle transport_id:1\r\n");
+        Assert.True(device is [{ Serial: serial, State: "device", Wifi: true }]);
+        // the same, split between "\r" and "\n" across reads
+        var q = new TrackParser();
+        Assert.Null(q.Feed($"0048{serial} offline transport_id:1\r"));
+        Assert.True(q.Feed($"\n006f{serial} device product:SH-M33 model:SH_M33 device:Lyle transport_id:1\r\n")
+            is [{ Serial: serial, State: "device" }]);
+    }
+
     public static void TrackPlainTextFallback() =>
         Assert.Equal("emulator-5554", new TrackParser().Feed("emulator-5554\tdevice\n")![0].Serial);
 

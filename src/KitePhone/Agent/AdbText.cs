@@ -135,7 +135,10 @@ internal sealed partial class TrackParser
 
     public List<Device>? Feed(string text)
     {
-        _buf += text;
+        // adb on Windows writes "\r\n" but counts only the "\n" in each block's length; with the "\r" kept, every
+        // block after the first was read one character off, a new phone came in as "006fadb-…" and stayed away
+        // (owner's phone, 2026-12-10). No serial or state holds a "\r".
+        _buf += text.Replace("\r", "");
         List<Device>? newest = null;
         while (true)
         {

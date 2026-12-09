@@ -74,6 +74,17 @@ public static class PhoneKeymap
     static readonly Dictionary<string, ShownApps> shown = [];
 
     /// <summary>The companion said (hello, apps) what the apps shown here are doing; null = not said / gone.</summary>
+    /// <summary>`KitePhone keys`: what the key hook sees in each open frame (set by the hook's host).</summary>
+    public static Func<string>? Describe { get; set; }
+
+    /// <summary>What the phones last said, for `KitePhone keys`.</summary>
+    public static string Shown()
+    {
+        lock (gate)
+            return shown.Count == 0 ? "  (no phone has said anything)\n" : string.Concat(shown.Select(kv =>
+                $"  {kv.Key}: typing [{string.Join(", ", kv.Value.Typing)}] players [{string.Join(", ", kv.Value.Players)}] videos [{string.Join(", ", kv.Value.Videos)}]\n"));
+    }
+
     public static void SetApps(string phoneId, ShownApps? apps)
     {
         lock (gate)
@@ -98,15 +109,22 @@ public static class PhoneKeymap
                 : default;
     }
 
-    /// <summary>"phone.&lt;phone&gt;.&lt;package&gt;" -> (phone, package); ("", "") when it is not one.</summary>
+    /// <summary>"KiteOS.Phone.&lt;phone&gt;.&lt;package&gt;" (this app's frames, Paths.AppIdFor) or KiteOS's
+    /// "phone.&lt;phone&gt;.&lt;package&gt;" -> (phone, package); ("", "") when it is not one. 1.0.5 and 1.0.6
+    /// knew only KiteOS's form, so no frame was ever known and only Ctrl+Up / Ctrl+Down worked (2026-12-10).</summary>
     public static (string Phone, string Package) SplitAppId(string appId)
     {
-        if (!appId.StartsWith("phone.", StringComparison.Ordinal))
+        int start;
+        if (appId.StartsWith(Paths.AppId + ".", StringComparison.Ordinal))
+            start = Paths.AppId.Length + 1;
+        else if (appId.StartsWith("phone.", StringComparison.Ordinal))
+            start = 6;
+        else
             return ("", "");
-        int dot = appId.IndexOf('.', 6);
-        if (dot <= 6 || dot == appId.Length - 1)
+        int dot = appId.IndexOf('.', start);
+        if (dot <= start || dot == appId.Length - 1)
             return ("", "");
-        var phone = appId[6..dot];
+        var phone = appId[start..dot];
         foreach (var c in phone)
             if (!(c is >= 'a' and <= 'z' or >= '0' and <= '9'))
                 return ("", "");

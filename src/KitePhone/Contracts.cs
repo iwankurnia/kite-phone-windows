@@ -41,6 +41,9 @@ public interface IPhoneAgent
     /// <summary>Cached status (10 s fresh); a background read is started when older. Null until first read.</summary>
     PhoneStatus? GetPhoneStatus(string phoneId);
     void Reconnect(string phoneId);
+    /// <summary>Tray › Restart the connection: adb's server stops and starts again, and the phone is looked for
+    /// anew (open phone windows close with it).</summary>
+    void RestartConnection();
     Task SwitchToWifiAsync(string phoneId);
     Task MirrorScreenAsync(string phoneId);
     void MediaKey(string phoneId, string key);   // play-pause | next | previous
@@ -133,6 +136,9 @@ public interface IAppFrame
     /// <summary>Space, Left or Right while this frame is active and shows a video with a media player (and is
     /// not being typed in): the phone's media key to send (play-pause, rewind, fast-forward; PhoneKeymap).</summary>
     event Action<string>? MediaKeyPressed;
+    /// <summary>The frame became the window in front (true) or stopped being it (false): the phone is told which
+    /// app's window that is, and looks only at it for its keys (FOCUS).</summary>
+    event Action<bool>? ActiveChanged;
     /// <summary>The person closed the frame (title-bar ×, Alt+F4, taskbar). Not raised by Close().</summary>
     event Action? ClosedByUser;
 }

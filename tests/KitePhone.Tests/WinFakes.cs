@@ -40,6 +40,8 @@ internal sealed class FakeFrame(string appId) : IAppFrame
     public event Action? FitPressed;
     public event Action<bool>? ScrollKey;
     public event Action<string>? MediaKeyPressed;
+    public event Action<bool>? ActiveChanged;
+    public void Activate(bool active) => ActiveChanged?.Invoke(active);
     public event Action? ClosedByUser;
 
     public void UserCloses()

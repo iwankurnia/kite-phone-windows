@@ -45,9 +45,9 @@ internal static partial class Companion
     public const string WallpaperUri = "content://" + Authority + "/wallpaper";
     public const string EventsUri = "content://" + Authority + "/events";
     public const string PackagesUri = "content://" + Authority + "/packages";
-    /// <summary>31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
+    /// <summary>32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
     /// clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon bundles.</summary>
-    public const int MinVersion = 31;
+    public const int MinVersion = 32;
     public const string Grant = "android.permission.WRITE_SECURE_SETTINGS";
     public const string SetupActivity = Package + "/.SetupActivity";
     public const string AwakeActivity = Package + "/.AwakeActivity";
@@ -142,6 +142,9 @@ internal static partial class Companion
     }
 
     public static string[] DismissArgs(string key) => CommandArgs("DISMISS", [("key", key)]);
+    /// <summary>The app whose window is in front here ("" none): the companion (32+) looks only at it for its keys.
+    /// Older companions ignore it.</summary>
+    public static string[] FocusArgs(string package) => CommandArgs("FOCUS", [("package", package)]);
     public static string[] PressArgs(string key, int index) => CommandArgs("PRESS", [("key", key)], [("index", index)]);
 
     /// <summary>KiteOS companion.ringer_args: the shell's ringer (silent is a plain mute, not Do Not Disturb).</summary>

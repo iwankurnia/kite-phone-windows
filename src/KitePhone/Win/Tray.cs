@@ -222,11 +222,14 @@ public sealed class Tray : ITray
         start.Click += (_, _) => Try(() => agent.SetSetting("start_at_sign_in", start.IsChecked));
         var remove = new MenuItem { Header = "Remove from this computer…" };
         remove.Click += (_, _) => Application.Current.Dispatcher.BeginInvoke(ConfirmRemove);
+        var restart = new MenuItem { Header = "Restart the connection" };
+        restart.Click += (_, _) => Try(agent.RestartConnection);
         var quit = new MenuItem { Header = "Quit KiteOS Phone" };
         quit.Click += (_, _) => Application.Current.Shutdown();
         m.Items.Add(start);
         m.Items.Add(remove);
         m.Items.Add(new Separator());
+        m.Items.Add(restart);
         m.Items.Add(quit);
         return m;
     }

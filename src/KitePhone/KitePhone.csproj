@@ -15,7 +15,7 @@
     <AssemblyName>KitePhone</AssemblyName>
     <RootNamespace>KitePhone</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.7</Version>
+    <Version>1.0.8</Version>
     <Product>KiteOS Phone</Product>
     <Company>KiteOS</Company>
     <Copyright>Copyright (c) 2026 KiteOS contributors</Copyright>

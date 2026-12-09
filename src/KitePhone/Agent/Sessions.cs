@@ -219,6 +219,7 @@ public sealed partial class PhoneAgent
                 Say("error", e.Message);
             }
         };
+        frame.ActiveChanged += active => FrameActive(s.PhoneId, s.Package, active);
         frame.MediaKeyPressed += key =>
         {
             try
