@@ -233,8 +233,11 @@ internal static partial class Streaming
         args.Add(window is { } w ? $"--max-size={Math.Max(w.W, w.H)}" : "--flex-display");
         args.AddRange([
             "--no-vd-system-decorations",
-            // letters go to the phone as text, other keys as key events; the phone's own keyboard is hidden
-            "--keyboard=sdk", "--prefer-text", "--display-ime-policy=hide",
+            // every key goes to the phone as a key event, letters and symbols too (the phone makes the characters,
+            // as with a hardware keyboard); the phone's own keyboard is hidden. Not --prefer-text: scrcpy's window
+            // sits inside the frame, SDL then never sees it as focused and drops all text input, so letters were
+            // lost while Backspace and the arrows worked (2026-12-10)
+            "--keyboard=sdk", "--raw-key-events", "--display-ime-policy=hide",
             "--start-app=" + (restart ? "+" : "") + package,
             // the app's name only: scrcpy cannot change a title later
             "--window-title=" + (Text.CleanText(label) is { Length: > 0 } l ? l : package),
@@ -270,7 +273,7 @@ internal static partial class Streaming
         if (window is { } w)
             args.Add($"--max-size={Math.Max(w.W, w.H)}");
         args.AddRange([
-            "--keyboard=sdk", "--prefer-text",
+            "--keyboard=sdk", "--raw-key-events",             // as for apps: text input is lost when embedded
             "--window-title=" + (Text.CleanText(label) is { Length: > 0 } l ? l : "Phone"),
             $"--max-fps={f}",
             "--video-codec=" + (codec is "h264" or "h265" ? codec : "h264"),

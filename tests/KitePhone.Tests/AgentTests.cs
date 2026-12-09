@@ -85,39 +85,6 @@ public static class AgentTests
         Assert.Seq(["goneserial"], r.Agent.Reg.Ids);
     }
 
-    /// <summary>The owner's design (2026-12-10): the phone is told which app's window is in front, once per change,
-    /// after it settles; switching between two phone windows is one message; none in front is "".</summary>
-    public static void TheWindowInFrontIsToldToThePhone()
-    {
-        var r = new Rig();
-        var a = r.Agent;
-        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
-        a.OnDevices([Rig.Dev("AQ1")]);
-        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp"), new("com.twitter.android", "X")], "scrcpy");
-        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
-        a.LaunchAppAsync("aq1serial", "com.twitter.android").Wait();
-        int Focus() => r.Adb.Calls.Count(c => c.Contains(".FOCUS", StringComparison.Ordinal));
-        string Last() => r.Adb.Calls.Last(c => c.Contains(".FOCUS", StringComparison.Ordinal));
-        var (wa, x) = (r.Frames.Frames[0], r.Frames.Frames[1]);
-        x.Activate(true);
-        Assert.Equal(0, Focus());                          // not before it settles
-        r.Rt.Fire(PhoneAgent.FocusSettle);
-        Assert.Equal(1, Focus());
-        Assert.True(Last().Contains("com.twitter.android"), Last());
-        x.Activate(false);                                 // to WhatsApp's window: one message
-        wa.Activate(true);
-        r.Rt.Fire(PhoneAgent.FocusSettle);
-        Assert.Equal(2, Focus());
-        Assert.True(Last().Contains("com.whatsapp"), Last());
-        x.Activate(false);                                 // a late "left" from the other window changes nothing
-        r.Rt.Fire(PhoneAgent.FocusSettle);
-        Assert.Equal(2, Focus());
-        wa.Activate(false);                                // to another program: none in front
-        r.Rt.Fire(PhoneAgent.FocusSettle);
-        Assert.Equal(3, Focus());
-        Assert.True(Last().Contains("package ''"), Last());
-    }
-
     public static void LaunchRules()
     {
         var r = new Rig();

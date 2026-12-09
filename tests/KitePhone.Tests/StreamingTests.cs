@@ -13,7 +13,7 @@ public static class StreamingTests
     {
         var a = Streaming.ScrcpyArgs("emulator-5554", "com.whatsapp", "WhatsApp", "saving");
         foreach (var x in new[] { "--serial=emulator-5554", "--start-app=com.whatsapp", "--max-fps=15", "--new-display=360x640/160",
-                     "--flex-display", "--no-vd-system-decorations", "--keyboard=sdk", "--prefer-text", "--display-ime-policy=hide",
+                     "--flex-display", "--no-vd-system-decorations", "--keyboard=sdk", "--raw-key-events", "--display-ime-policy=hide",
                      "--window-title=WhatsApp" })
             Assert.True(a.Contains(x), x);
         Assert.False(a.Contains("--no-audio") || a.Contains("--turn-screen-off"));

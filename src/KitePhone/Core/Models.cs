@@ -111,6 +111,9 @@ public sealed record PhoneStatus
     [JsonPropertyName("media")] public MediaInfo? Media { get; init; }
     /// <summary>normal | vibrate | silent</summary>
     [JsonPropertyName("ringer")] public string Ringer { get; init; } = "";
+    /// <summary>The phone's media volume as chosen (0..VolumeMax), from the companion; null until it said it.</summary>
+    [JsonPropertyName("volume")] public int? Volume { get; init; }
+    [JsonPropertyName("volume_max")] public int? VolumeMax { get; init; }
     [JsonPropertyName("link")] public LinkInfo Link { get; init; } = new();
     [JsonPropertyName("name")] public string Name { get; init; } = "";
 }

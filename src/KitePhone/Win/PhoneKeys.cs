@@ -1,10 +1,7 @@
 // KiteOS kite-phone-keys.cpp on Windows: while one of our app frames is the foreground window, the keys
-// PhoneKeymap names are taken (press and release) and do what it says (owner, 2026-12-09): with a video in
-// the frame, Up / Down a swipe on the phone, Space play / pause (a tap in the middle with no player), Left /
-// Right rewind / fast-forward; in every frame Ctrl+Up / Ctrl+Down one mouse-wheel step; everywhere else,
-// and while the app's focus is a text field, the keys are the app's. Held: again after 400 ms, then
-// every 350 ms (swipes, seeking) or 120 ms (wheel steps); Space does not repeat (the key no longer reaches
-// scrcpy, so its own repeat does not run).
+// PhoneKeymap names are taken (press and release) and do what it says (owner, 2026-12-10): Ctrl+Up /
+// Ctrl+Down one mouse-wheel step; every other key reaches the app as typed. Held: again after 400 ms, then
+// every 120 ms (the key no longer reaches scrcpy, so its own repeat does not run).
 //
 // The same hook gives the frame F11 (full screen and back, as kite-decor's F11) and Alt+F4 (close the
 // frame, not only scrcpy): the keyboard focus is in scrcpy's window, another process's, so these keys
@@ -40,13 +37,7 @@ internal static class PhoneKeys
         var fg = Foreground();
         var text = $"Key hook {(hook != IntPtr.Zero ? "on" : "OFF")}; in front: {(fg is null ? "not a phone window" : fg.AppId)}\n";
         foreach (var f in frames)
-        {
-            var st = PhoneKeymap.StateOf(f.AppId);
-            var up = PhoneKeymap.Decide(VK_DOWN, false, false, st).Action;
-            var space = PhoneKeymap.Decide(0x20, false, false, st).Action;
-            text += $"  {f.AppId}: picture {(f.HasPicture ? "yes" : "NO")}, known {st.Known}, typing {st.Typing}, " +
-                    $"player {st.Player}, video {st.Video} -> Down {up}, Space {space}\n";
-        }
+            text += $"  {f.AppId}: picture {(f.HasPicture ? "yes" : "NO")}\n";
         return text;
     });
 
@@ -135,7 +126,7 @@ internal static class PhoneKeys
             if (f is null || !f.HasPicture)
                 return false;
             var d = PhoneKeymap.Decide(vk, Held(VK_CONTROL),
-                Held(VK_SHIFT) || Held(VK_MENU) || Held(VK_LWIN) || Held(VK_RWIN), PhoneKeymap.StateOf(f.AppId));
+                Held(VK_SHIFT) || Held(VK_MENU) || Held(VK_LWIN) || Held(VK_RWIN));
             if (d.Action == PhoneKeyAction.Pass)
                 return false;
             Stop();
@@ -181,17 +172,8 @@ internal static class PhoneKeys
     {
         switch (heldWhat.Action)
         {
-            case PhoneKeyAction.Swipe:
-                f.SwipeStep(held == VK_DOWN);
-                break;
             case PhoneKeyAction.Wheel:
                 f.ScrollStep(held == VK_UP);
-                break;
-            case PhoneKeyAction.Media when heldWhat.Media is { } key:
-                f.MediaKey(key);
-                break;
-            case PhoneKeyAction.Tap:
-                f.TapMiddle();
                 break;
         }
     }
@@ -208,9 +190,7 @@ internal static class PhoneKeys
         delay!.Stop();
         if (held == 0)
             return;
-        repeat ??= NewTimer(PhoneKeymap.RepeatMs, OnRepeat);
-        repeat.Interval = TimeSpan.FromMilliseconds(
-            heldWhat.Action == PhoneKeyAction.Wheel ? PhoneKeymap.WheelRepeatMs : PhoneKeymap.RepeatMs);
+        repeat ??= NewTimer(PhoneKeymap.WheelRepeatMs, OnRepeat);
         repeat.Start();
         OnRepeat(null, EventArgs.Empty);
     }

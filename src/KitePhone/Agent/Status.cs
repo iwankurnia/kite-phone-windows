@@ -30,6 +30,8 @@ public sealed partial class PhoneAgent
             Battery = p?.Battery, Charging = p?.Charging ?? false, Wifi = p?.Wifi ?? "", WifiBars = p?.WifiBars,
             Mobile = p?.Mobile ?? "", MobileBars = p?.MobileBars, WifiLink = p?.WifiLink, Media = p?.Media,
             Ringer = p?.Ringer ?? "",
+            Volume = _volumeKnown.TryGetValue(phoneId, out var vol) ? vol.Level : null,
+            VolumeMax = _volumeKnown.TryGetValue(phoneId, out var vmax) ? vmax.Max : null,
             Link = new LinkInfo
             {
                 Connected = serial is not null, How = live is { Wifi: true } ? "wifi" : "cable",

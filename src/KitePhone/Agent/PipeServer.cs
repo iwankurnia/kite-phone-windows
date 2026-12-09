@@ -207,6 +207,13 @@ public sealed class PipeServer : IDisposable
         return v.GetValue<string>();
     }
 
+    static int Int(JsonArray args, int i, string what)
+    {
+        if (i >= args.Count || args[i] is not JsonValue v || v.GetValueKind() != JsonValueKind.Number)
+            throw new PhoneError("BadRequest", $"Missing {what}.");
+        return (int)v.GetValue<double>();
+    }
+
     static bool Bool(JsonArray args, int i, string what)
     {
         if (i < args.Count && args[i] is JsonValue v)
@@ -244,8 +251,7 @@ public sealed class PipeServer : IDisposable
             case "Forget": agent.Forget(Str(a, 0, "phone")); return null;
             case "Disconnect": agent.Disconnect(Str(a, 0, "phone")); return null;
             case "SetSetting": agent.SetSetting(Str(a, 0, "name"), Bool(a, 1, "value")); return null;
-            case "Keys": return JsonValue.Create("What the phones said:\n" + PhoneKeymap.Shown() +
-                                                 (PhoneKeymap.Describe?.Invoke() ?? "No phone windows are open.\n"));
+            case "Keys": return JsonValue.Create(PhoneKeymap.Describe?.Invoke() ?? "No phone windows are open.\n");
             case "GetPhoneStatus": return Node(agent.GetPhoneStatus(Str(a, 0, "phone")));
             case "Reconnect": agent.Reconnect(Str(a, 0, "phone")); return null;
             case "RestartConnection": agent.RestartConnection(); return null;
@@ -254,6 +260,7 @@ public sealed class PipeServer : IDisposable
             case "MediaKey": agent.MediaKey(Str(a, 0, "phone"), Str(a, 1, "key")); return null;
             case "ToggleFit": return agent.ToggleFit(Str(a, 0, "phone"), Str(a, 1, "package"));
             case "SetRinger": agent.SetRinger(Str(a, 0, "phone"), Str(a, 1, "mode")); return null;
+            case "SetVolume": agent.SetVolume(Str(a, 0, "phone"), Int(a, 1, "level")); return null;
             case "SetActivePhone": agent.SetActivePhone(Str(a, 0, "phone")); return null;
             case "Quit":
                 // as the tray's Quit: the agent stops (windows closed, adb's server stopped) once this answer is sent

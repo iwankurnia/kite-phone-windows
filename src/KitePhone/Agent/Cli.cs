@@ -24,6 +24,7 @@ public static class Cli
           reconnect [PHONE]                    try to reach a phone that is away, now
           screen [PHONE]                       the phone's own screen in a window
           status [PHONE]                       battery, Wi-Fi, mobile network and the link
+          volume [PHONE] LEVEL                 the phone's media volume (status shows its range)
           restart-adb                          restart the connection (adb's server) and look for the phone again
           keys                                 what the phone keys see in each open window
           fit APP-ID                           switch an app between following its window and the phone's
@@ -158,6 +159,9 @@ public static class Cli
             case "keys":
                 Console.Write(Str(pipe.Call("Keys")));
                 return 0;
+            case "volume" when rest.Length > 0 && int.TryParse(rest[^1], out var level):
+                pipe.Call("SetVolume", Pick(phones, rest[..^1]).Phone, level);
+                return 0;
             case "status":
             {
                 var st = pipe.Call("GetPhoneStatus", Pick(phones, rest).Phone) as JsonObject;
@@ -277,6 +281,8 @@ public static class Cli
                               (Str(media["artist"]) is { Length: > 0 } artist ? " · " + artist : ""));
         if (Str(st["ringer"]) is { Length: > 0 } ringer)
             Console.WriteLine("Ringer: " + ringer);
+        if (st["volume"] is JsonValue vol && st["volume_max"] is JsonValue vmax)
+            Console.WriteLine($"Media volume: {vol} of {vmax}");
     }
 
     static int Pair(Pipe pipe)
@@ -356,6 +362,7 @@ public static class Cli
                 ["args"] = new JsonArray(args.Select(a => a switch
                 {
                     bool b => (JsonNode)b,
+                    int i => (JsonNode)i,
                     _ => (JsonNode)a.ToString()!,
                 }).ToArray()),
             };

@@ -12,10 +12,13 @@ internal sealed record CompanionState(bool AutoConnect, bool Lock, bool UsbOnDem
 internal sealed record CatalogApp(string Package, string Label, bool System, string IconHash);
 internal sealed record NoteAction(int Index, string Title);
 
-/// <summary>One line of the events stream: hello / ringer (Ringer) or posted / removed (Key ...).</summary>
+/// <summary>One line of the events stream: hello / ringer (Ringer), hello / media (Volume) or posted / removed (Key ...).</summary>
 internal sealed record PhoneEvent(string Type)
 {
     public string? Ringer { get; init; }
+    /// <summary>The phone's media volume as it is (0..VolumeMax): full while windows stream (companion 1.0.39).</summary>
+    public int? Volume { get; init; }
+    public int? VolumeMax { get; init; }
     public string Key { get; init; } = "";
     public string Package { get; init; } = "";
     public string App { get; init; } = "";
@@ -24,9 +27,6 @@ internal sealed record PhoneEvent(string Type)
     public long When { get; init; }
     public IReadOnlyList<NoteAction> Actions { get; init; } = [];
     public string? Picture { get; init; }
-    /// <summary>hello and apps (companion 1.0.29+): what the apps shown here are doing; null in a hello from
-    /// an older companion that does not say it.</summary>
-    public ShownApps? Apps { get; init; }
 }
 
 internal sealed record CompanionMedia(int Total, int Offset, IReadOnlyList<MediaItem> Items);
@@ -45,9 +45,9 @@ internal static partial class Companion
     public const string WallpaperUri = "content://" + Authority + "/wallpaper";
     public const string EventsUri = "content://" + Authority + "/events";
     public const string PackagesUri = "content://" + Authority + "/packages";
-    /// <summary>32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
+    /// <summary>39 (1.0.39): the real media volume, full while streaming; 38 (1.0.38): the full-volume hold always released; 37 (1.0.37): MEDIA, the media volume in hello and media events; 36 (1.0.36): media volume full while windows are open; 35 (1.0.35): no app-window detection, keys untouched; 34 (1.0.34): DUMP; 33 (1.0.33): pagers, any video element; 32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
     /// clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon bundles.</summary>
-    public const int MinVersion = 32;
+    public const int MinVersion = 39;
     public const string Grant = "android.permission.WRITE_SECURE_SETTINGS";
     public const string SetupActivity = Package + "/.SetupActivity";
     public const string AwakeActivity = Package + "/.AwakeActivity";
@@ -142,10 +142,9 @@ internal static partial class Companion
     }
 
     public static string[] DismissArgs(string key) => CommandArgs("DISMISS", [("key", key)]);
-    /// <summary>The app whose window is in front here ("" none): the companion (32+) looks only at it for its keys.
-    /// Older companions ignore it.</summary>
-    public static string[] FocusArgs(string package) => CommandArgs("FOCUS", [("package", package)]);
     public static string[] PressArgs(string key, int index) => CommandArgs("PRESS", [("key", key)], [("index", index)]);
+    /// <summary>The media volume from the slider (the companion keeps it for later while windows hold it at full).</summary>
+    public static string[] VolumeArgs(int level) => CommandArgs("MEDIA", ints: [("level", Math.Max(0, level))]);
 
     /// <summary>KiteOS companion.ringer_args: the shell's ringer (silent is a plain mute, not Do Not Disturb).</summary>
     public static string[] RingerArgs(string mode) =>
@@ -231,17 +230,8 @@ internal static partial class Companion
         ? (v.TryGetValue<long>(out var l) ? l : (long)v.GetValue<double>())
         : n is JsonValue s && s.GetValueKind() == JsonValueKind.String && long.TryParse(s.GetValue<string>(), out var p) ? p : 0;
 
-    /// <summary>KiteOS companion.shown_apps: what the apps shown here are doing.</summary>
-    static ShownApps AppsOf(JsonObject o) => new(PackagesOf(o["typing"]), PackagesOf(o["players"]), PackagesOf(o["videos"]));
-
-    /// <summary>KiteOS companion.packages_of: package names only, sorted; empty when it is not a list.</summary>
-    static List<string> PackagesOf(JsonNode? n) => n is JsonArray list
-        ? list.OfType<JsonValue>()
-            .Where(v => v.GetValueKind() == JsonValueKind.String)
-            .Select(v => v.GetValue<string>())
-            .Where(p => p.Length is > 0 and <= 200 && p.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_'))
-            .Distinct().Order(StringComparer.Ordinal).ToList()
-        : [];
+    static int? IntOf(JsonNode? n) =>
+        n is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<double>(out var d) ? (int)d : null;
 
     /// <summary>KiteOS companion.parse_event: one line of the events stream, or null for anything else.</summary>
     public static PhoneEvent? ParseEvent(string? line)
@@ -249,17 +239,18 @@ internal static partial class Companion
         if (line is null || Json(line) is not JsonObject doc)
             return null;
         var type = JsonFiles.Str(doc["type"]);
-        if (type is not ("hello" or "posted" or "removed" or "ringer" or "apps"))
+        if (type is not ("hello" or "posted" or "removed" or "ringer" or "media"))
             return null;
-        if (type == "apps")
-            return new PhoneEvent("apps") { Apps = AppsOf(doc) };
+        if (type == "media")
+            return new PhoneEvent(type) { Volume = IntOf(doc["level"]), VolumeMax = IntOf(doc["max"]) };
         if (type is "hello" or "ringer")
         {
             var mode = JsonFiles.Str(doc[type == "hello" ? "ringer" : "mode"]);
             return new PhoneEvent(type)
             {
                 Ringer = RingerModes.Contains(mode) ? mode : null,
-                Apps = type == "hello" && doc["apps"] is JsonObject apps ? AppsOf(apps) : null,
+                Volume = type == "hello" ? IntOf(doc["media"]) : null,
+                VolumeMax = type == "hello" ? IntOf(doc["mediaMax"]) : null,
             };
         }
         var key = JsonFiles.Str(doc["key"]);

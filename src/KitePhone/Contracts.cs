@@ -49,6 +49,7 @@ public interface IPhoneAgent
     void MediaKey(string phoneId, string key);   // play-pause | next | previous
     string ToggleFit(string phoneId, string package);  // returns "window" | "phone"
     void SetRinger(string phoneId, string mode);  // normal | vibrate | silent
+    void SetVolume(string phoneId, int level);    // the media volume, 0..PhoneStatus.VolumeMax
     void SetActivePhone(string phoneId);
 
     /// <summary>Photos / Files / Manage for the connected phone (KiteOS library.py + pages.py back ends).</summary>
@@ -131,14 +132,8 @@ public interface IAppFrame
     event Action? BackPressed;
     event Action? FitPressed;
     /// <summary>Ctrl+Up / Ctrl+Down while this frame is active: one wheel notch (true = up), already sent
-    /// over the picture (plain Up / Down swipe with a video: PhoneKeymap).</summary>
+    /// over the picture (PhoneKeymap).</summary>
     event Action<bool>? ScrollKey;
-    /// <summary>Space, Left or Right while this frame is active and shows a video with a media player (and is
-    /// not being typed in): the phone's media key to send (play-pause, rewind, fast-forward; PhoneKeymap).</summary>
-    event Action<string>? MediaKeyPressed;
-    /// <summary>The frame became the window in front (true) or stopped being it (false): the phone is told which
-    /// app's window that is, and looks only at it for its keys (FOCUS).</summary>
-    event Action<bool>? ActiveChanged;
     /// <summary>The person closed the frame (title-bar ×, Alt+F4, taskbar). Not raised by Close().</summary>
     event Action? ClosedByUser;
 }

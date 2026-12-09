@@ -18,6 +18,11 @@ public sealed partial class PhoneWindow
     Border statusPill = null!, ringerPill = null!, nowCard = null!;
     TextBlock wifiIcon = null!, mobileIcon = null!, batteryIcon = null!, batteryText = null!;
     readonly Dictionary<string, ToggleButton> ringButtons = [];
+    // the phone's media volume (owner, 2026-12-10): a slider under the status, sent once it rests
+    Border volumePill = null!;
+    Slider volumeSlider = null!;
+    TextBlock volumeIcon = null!;
+    DispatcherTimer? volumeSend;
     Image nowIcon = null!;
     TextBlock nowTitle = null!, nowArtist = null!;
     Button nowPlay = null!;
@@ -127,6 +132,24 @@ public sealed partial class PhoneWindow
         pills.Children.Add(statusPill);
         pills.Children.Add(ringerPill);
 
+        // the phone's media volume as it is: full while phone windows are open (the companion turns it up for
+        // this computer), and the slider moves with it (owner, 2026-12-10)
+        volumeIcon = new TextBlock { Text = VolumeGlyph(1, 1), FontFamily = Ui.IconFont, FontSize = Ui.Px(14), VerticalAlignment = VerticalAlignment.Center };
+        volumeIcon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        volumeSlider = new Slider
+        {
+            Minimum = 0, Maximum = 15, SmallChange = 1, LargeChange = 1, IsSnapToTickEnabled = true, TickFrequency = 1,
+            Width = Ui.Px(196), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+        };
+        Ui.AutomationName(volumeSlider, "Phone media volume");
+        volumeSlider.ValueChanged += (_, _) => OnVolume();
+        var volumeRow = new StackPanel { Orientation = Orientation.Horizontal };
+        volumeRow.Children.Add(volumeIcon);
+        volumeRow.Children.Add(volumeSlider);
+        volumePill = new Border { Child = volumeRow, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
+        volumePill.SetResourceReference(StyleProperty, "KiteSoftPill");
+        volumePill.Padding = new Thickness(14, 2, 14, 2);
+
         phoneState = Ui.Text("", TextKind.Muted, wrap: true);
         phoneState.TextAlignment = TextAlignment.Center;
         phoneState.HorizontalAlignment = HorizontalAlignment.Center;
@@ -144,7 +167,7 @@ public sealed partial class PhoneWindow
         var top = new StackPanel { Margin = new Thickness(20, 16, 20, 16) };
         foreach (var (w, gap) in new (FrameworkElement, double)[]
                  {
-                     (art, 0), (nowCard, 12), (phoneName, 14), (phoneAndroid, 2), (switchButton, 4), (pills, 10),
+                     (art, 0), (nowCard, 12), (phoneName, 14), (phoneAndroid, 2), (switchButton, 4), (pills, 10), (volumePill, 8),
                      (phoneState, 10), (reconnectButton, 12), (sessionsLabel, 6), (sessionsCard, 0),
                  })
         {
@@ -217,6 +240,7 @@ public sealed partial class PhoneWindow
             linkWords = "";
             statusPill.Visibility = Visibility.Collapsed;
             ringerPill.Visibility = Visibility.Collapsed;
+            volumePill.Visibility = Visibility.Collapsed;
             nowCard.Visibility = Visibility.Collapsed;
         }
         ShowStateLine();
@@ -267,6 +291,7 @@ public sealed partial class PhoneWindow
             statusPill.Visibility = Visibility.Collapsed;
             nowCard.Visibility = Visibility.Collapsed;
             ringerPill.Visibility = Visibility.Collapsed;
+            volumePill.Visibility = Visibility.Collapsed;
             return;
         }
         wifiIcon.Text = Ui.WifiGlyph(st);
@@ -282,6 +307,7 @@ public sealed partial class PhoneWindow
         ShowNow(st.Media);
         if (st.Ringer.Length > 0) ShowRinger(st.Ringer);
         ringerPill.Visibility = st.Ringer.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowVolume(st.Volume, st.VolumeMax);
         // the link's answer time joins the line under the status
         if (st.Link.Ms is { } ms)
         {
@@ -324,6 +350,56 @@ public sealed partial class PhoneWindow
         ShowRinger(mode);
         if (b.IsChecked != true) return;
         if (phone is { } ph) Call(() => agent.SetRinger(ph.Id, mode));
+    }
+
+    /// <summary>The phone's media volume as it said it; not while the slider is being moved or about to send.</summary>
+    void ShowVolume(int? level, int? max)
+    {
+        if (level is not { } l || max is not { } m || m <= 0)
+        {
+            volumePill.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (volumeSlider.IsMouseCaptureWithin || volumeSend?.IsEnabled == true)
+            return;
+        updating = true;
+        volumeSlider.Maximum = m;
+        volumeSlider.Value = l;
+        updating = false;
+        ShowVolumeIcon();
+        volumePill.Visibility = Visibility.Visible;
+    }
+
+    void ShowVolumeIcon()
+    {
+        int l = (int)volumeSlider.Value, m = (int)volumeSlider.Maximum;
+        volumeIcon.Text = VolumeGlyph(l, m);
+        volumeSlider.ToolTip = volumeIcon.ToolTip = l == 0 ? "Phone media volume: off" : $"Phone media volume: {l} of {m}";
+    }
+
+    static string VolumeGlyph(double level, double max) =>
+        level <= 0 ? "\uE74F" : level < max / 3 ? "\uE993" : level < max * 2 / 3 ? "\uE994" : "\uE995";
+
+    /// <summary>The slider moved: sent to the phone once it rests for 150 ms (a drag sends one level, not each).
+    /// Only a move by hand (the pointer on it, or its keys): the slider once sent 0 by itself as the window opened,
+    /// muting the phone (2026-12-10).</summary>
+    void OnVolume()
+    {
+        if (updating) return;
+        ShowVolumeIcon();
+        if (!volumeSlider.IsMouseCaptureWithin && !volumeSlider.IsKeyboardFocusWithin)
+            return;
+        if (volumeSend is null)
+        {
+            volumeSend = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            volumeSend.Tick += (_, _) =>
+            {
+                volumeSend.Stop();
+                if (phone is { } ph) Call(() => agent.SetVolume(ph.Id, (int)volumeSlider.Value));
+            };
+        }
+        volumeSend.Stop();
+        volumeSend.Start();
     }
 
     void ShowRinger(string mode)

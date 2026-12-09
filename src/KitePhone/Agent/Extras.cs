@@ -24,6 +24,7 @@ public sealed partial class PhoneAgent
     string? _clipPendingText;
     long _clipPending;
     readonly Dictionary<string, string> _ringerKnown = [];
+    readonly Dictionary<string, (int Level, int Max)> _volumeKnown = [];
 
     /// <summary>The toast's key for a phone notification (a toast tag has 64 characters at most).</summary>
     internal static string NoteKey(string phoneId, string key) => Text.Sha1Hex($"{phoneId}\0{key}");
@@ -54,6 +55,7 @@ public sealed partial class PhoneAgent
     {
         _companionOk.Remove(phoneId);
         _ringerKnown.Remove(phoneId);
+        _volumeKnown.Remove(phoneId);
         EventsOff(phoneId);
         ClipOff(phoneId);
     }
@@ -115,7 +117,7 @@ public sealed partial class PhoneAgent
     void EventsOff(string phoneId)
     {
         _ringerKnown.Remove(phoneId);
-        PhoneKeymap.SetApps(phoneId, null);
+        _volumeKnown.Remove(phoneId);
         if (_events.Remove(phoneId, out var entry))
             entry.Stop();
     }
@@ -125,7 +127,6 @@ public sealed partial class PhoneAgent
         if (entry is null || _events.GetValueOrDefault(phoneId) != entry || entry.Stopping)
             return;
         _events.Remove(phoneId);
-        PhoneKeymap.SetApps(phoneId, null);
         // it ended by itself with the phone still there (the companion was updated, a hiccup): again in a while
         Once(StreamRestart, () =>
         {
@@ -140,19 +141,9 @@ public sealed partial class PhoneAgent
             return;
         switch (ev.Type)
         {
-            case "apps":
-                PhoneKeymap.SetApps(phoneId, ev.Apps);
-                return;
-            case "hello" or "ringer":
-                if (ev.Type == "hello")
-                {
-                    PhoneKeymap.SetApps(phoneId, ev.Apps);   // null: an older companion, keys left alone
-                    // a new stream: the phone has forgotten which window is in front
-                    if (_focusSent.Phone == phoneId)
-                        _focusSent = ("", "");
-                    SendFocus();
-                }
+            case "hello" or "ringer" or "media":
                 RingerNow(phoneId, ev.Ringer);
+                VolumeNow(phoneId, ev.Volume, ev.VolumeMax);
                 return;
             case "removed":
                 if (_notes.Remove((phoneId, ev.Key), out var key))
@@ -416,6 +407,38 @@ public sealed partial class PhoneAgent
             known.Phone = phone with { Ringer = mode };
             Changed_();
         }
+    }
+
+    // ------------------------------------------------------------------ media volume
+    /// <summary>The phone said its media volume (owner, 2026-12-10: the volume from KiteOS Phone).</summary>
+    void VolumeNow(string phoneId, int? level, int? max)
+    {
+        if (level is not { } l || max is not { } m || m <= 0)
+            return;
+        var now = (Math.Clamp(l, 0, m), m);
+        if (_volumeKnown.TryGetValue(phoneId, out var was) && was == now)
+            return;
+        _volumeKnown[phoneId] = now;
+        Changed_();
+    }
+
+    /// <summary>The slider: the phone's media volume, now, while phone windows are open too (the level from
+    /// before they opened still comes back when they close).</summary>
+    public void SetVolume(string phoneId, int level)
+    {
+        Touch();
+        NeedPhone(phoneId);
+        var serial = SerialOf(phoneId) ?? throw new PhoneError("NotConnected", "The phone is not connected.");
+        if (!_volumeKnown.TryGetValue(phoneId, out var known))
+            throw new PhoneError("NoVolume", "The phone has not said its volume yet.");
+        level = Math.Clamp(level, 0, known.Max);
+        _volumeKnown[phoneId] = (level, known.Max);
+        Rt.Background(() =>
+        {
+            var r = Adb.Shell(serial, 15, Companion.VolumeArgs(level));
+            if (!r.Ok || !r.Out.Contains("result=1", StringComparison.Ordinal))
+                Rt.Post(() => Say("error", "The phone did not change its volume."));
+        });
     }
 
     public void SetRinger(string phoneId, string mode)

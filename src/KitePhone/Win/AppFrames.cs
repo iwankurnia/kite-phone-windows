@@ -71,8 +71,6 @@ public sealed partial class AppFrame : IAppFrame
     public event Action? BackPressed;
     public event Action? FitPressed;
     public event Action<bool>? ScrollKey;
-    public event Action<string>? MediaKeyPressed;
-    public event Action<bool>? ActiveChanged;
     public event Action? ClosedByUser;
 
     internal IntPtr Handle => hwnd;
@@ -406,7 +404,6 @@ public sealed partial class AppFrame : IAppFrame
         titleText.SetResourceReference(TextBlock.ForegroundProperty, key);
         foreach (var b in new[] { back, fit, full, min, max, close })
             b.SetResourceReference(Control.ForegroundProperty, key);
-        ActiveChanged?.Invoke(active);
         if (active)
         {
             // after WPF has put its own keyboard focus back: the keys go to the phone
@@ -491,75 +488,6 @@ public sealed partial class AppFrame : IAppFrame
         }
         ScrollKey?.Invoke(up);
     }
-
-    // ---- Up / Down: a swipe (kite-phone-keys start_swipe; PhoneKeymap has the numbers)
-
-    DispatcherTimer? swipeTimer;
-    readonly System.Diagnostics.Stopwatch swipeClock = new();
-    int swipeX, swipeY;
-    double swipeH;
-    bool swipeDown;
-
-    internal bool Swiping => swipeTimer?.IsEnabled == true;
-
-    /// <summary>A left-button drag over the picture, which scrcpy passes on as a finger: from the middle
-    /// through 40 % of its height in 200 ms, let go while moving (DOWN: the Down key, the finger goes up).
-    /// The pointer is not moved: the messages go to scrcpy's window. None while one is on the way.</summary>
-    internal void SwipeStep(bool down)
-    {
-        var w = Picture;
-        if (w == IntPtr.Zero || Swiping)
-            return;
-        GetClientRect(w, out var r);
-        if (r.Height <= 0)
-            return;
-        (swipeX, swipeY, swipeH, swipeDown) = (r.Width / 2, r.Height / 2, r.Height, down);
-        var at = MakeLParam(swipeX, swipeY);
-        PostMessage(w, WM_MOUSEMOVE, IntPtr.Zero, at);
-        PostMessage(w, WM_LBUTTONDOWN, (IntPtr)MK_LBUTTON, at);
-        swipeClock.Restart();
-        if (swipeTimer is null)
-        {
-            swipeTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(PhoneKeymap.SwipeTickMs) };
-            swipeTimer.Tick += OnSwipeTick;
-        }
-        swipeTimer.Start();
-    }
-
-    void OnSwipeTick(object? sender, EventArgs e)
-    {
-        var w = Picture;
-        if (w == IntPtr.Zero)
-        {
-            swipeTimer!.Stop();
-            return;
-        }
-        double ms = swipeClock.Elapsed.TotalMilliseconds;
-        var at = MakeLParam(swipeX, (int)Math.Round(swipeY + PhoneKeymap.SwipeOffset(swipeH, ms, swipeDown)));
-        PostMessage(w, WM_MOUSEMOVE, (IntPtr)MK_LBUTTON, at);
-        if (PhoneKeymap.SwipeDone(ms))
-        {
-            PostMessage(w, WM_LBUTTONUP, IntPtr.Zero, at);
-            swipeTimer!.Stop();
-        }
-    }
-
-    /// <summary>Space with a video but no media player: a tap (a left click scrcpy passes on as a finger) in the
-    /// picture's middle, which pauses and plays TikTok, Reels and Shorts. None during a swipe.</summary>
-    internal void TapMiddle()
-    {
-        var w = Picture;
-        if (w == IntPtr.Zero || Swiping)
-            return;
-        var (x, y) = Middle(w);
-        var at = MakeLParam(x, y);
-        PostMessage(w, WM_MOUSEMOVE, IntPtr.Zero, at);
-        PostMessage(w, WM_LBUTTONDOWN, (IntPtr)MK_LBUTTON, at);
-        PostMessage(w, WM_LBUTTONUP, IntPtr.Zero, at);
-    }
-
-    /// <summary>Space, Left or Right: the phone's media key, sent by the agent (MediaKeyPressed).</summary>
-    internal void MediaKey(string key) => MediaKeyPressed?.Invoke(key);
 
     static (int X, int Y) Middle(IntPtr w)
     {

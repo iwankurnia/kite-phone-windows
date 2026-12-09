@@ -219,18 +219,6 @@ public sealed partial class PhoneAgent
                 Say("error", e.Message);
             }
         };
-        frame.ActiveChanged += active => FrameActive(s.PhoneId, s.Package, active);
-        frame.MediaKeyPressed += key =>
-        {
-            try
-            {
-                MediaKey(s.PhoneId, key);
-            }
-            catch (PhoneError e)
-            {
-                AgentLog.Write("media key: " + e.Message);   // away or gone: the key is simply lost
-            }
-        };
         return true;
     }
 
