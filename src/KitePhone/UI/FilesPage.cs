@@ -227,7 +227,7 @@ internal sealed class FilesPage : LibraryPage
 
     void OnMove(object sender, MouseEventArgs e)
     {
-        if (pressed is null || e.LeftButton != MouseButtonState.Pressed) return;
+        if (pressed is null || e.LeftButton != MouseButtonState.Pressed || TouchScroll.FromTouch(e)) return;
         var d = e.GetPosition(this) - pressAt;
         if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;

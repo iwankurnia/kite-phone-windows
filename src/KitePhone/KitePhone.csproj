@@ -38,4 +38,9 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Touch through Windows' pointer messages (WM_POINTER), not the old tablet service: with that, a finger on the
+         touchscreen reached the Phone window only as a mouse, so it chose items instead of scrolling (2026-12-10) -->
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Input.Stylus.EnablePointerSupport" Value="true" />
+  </ItemGroup>
 </Project>

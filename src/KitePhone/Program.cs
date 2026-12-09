@@ -53,6 +53,7 @@ public static class Program
             ShutdownMode = ShutdownMode.OnExplicitShutdown,
         };
 #pragma warning restore WPF0001
+        UI.TouchScroll.Enable();
         app.DispatcherUnhandledException += (_, e) =>
         {
             // a tray app keeps running: write it down and carry on

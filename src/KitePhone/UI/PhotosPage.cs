@@ -341,7 +341,7 @@ internal sealed class PhotosPage : LibraryPage
 
     internal void TileMove(PhotoTile t, MouseEventArgs e)
     {
-        if (pressed != t || e.LeftButton != MouseButtonState.Pressed) return;
+        if (pressed != t || e.LeftButton != MouseButtonState.Pressed || TouchScroll.FromTouch(e)) return;
         var d = e.GetPosition(this) - pressAt;
         if (Math.Abs(d.X) < SystemParameters.MinimumHorizontalDragDistance &&
             Math.Abs(d.Y) < SystemParameters.MinimumVerticalDragDistance) return;
