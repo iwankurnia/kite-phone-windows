@@ -525,3 +525,60 @@ public sealed class PillRadius : System.Windows.Data.IValueConverter
     public static void Keep(Border border) =>
         border.SizeChanged += (_, e) => border.CornerRadius = new CornerRadius(e.NewSize.Height / 2);
 }
+
+/// <summary>
+/// Two parts on one row, LEFT at the start and RIGHT at the end; when both do not fit side by side (a narrow
+/// window, large text) RIGHT moves to a line of its own under LEFT, like the page head's buttons, so nothing
+/// overlaps or is cut.
+/// </summary>
+internal sealed class FitRow : Grid
+{
+    const double Gap = 12;
+    readonly FrameworkElement left, right;
+    bool below;
+
+    public FitRow(FrameworkElement left, FrameworkElement right)
+    {
+        this.left = left;
+        this.right = right;
+        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        left.HorizontalAlignment = HorizontalAlignment.Left;
+        left.VerticalAlignment = VerticalAlignment.Center;
+        right.VerticalAlignment = VerticalAlignment.Center;
+        Children.Add(left);
+        Children.Add(right);
+        Place(false);
+        SizeChanged += (_, _) => Fit();
+        right.SizeChanged += (_, _) => Fit();
+    }
+
+    /// <summary>The width a part wants, unclipped: a row of things (a horizontal StackPanel measures its children
+    /// without a width limit) is the sum of theirs; a part with a set width is that width.</summary>
+    static double Natural(FrameworkElement e) => e switch
+    {
+        StackPanel { Orientation: Orientation.Horizontal } p =>
+            p.Children.OfType<UIElement>().Where(c => c.Visibility != Visibility.Collapsed).Sum(c => c.DesiredSize.Width),
+        _ when !double.IsNaN(e.Width) => e.Width + e.Margin.Left + e.Margin.Right,
+        _ => e.DesiredSize.Width,
+    };
+
+    void Fit()
+    {
+        if (ActualWidth <= 0) return;
+        bool want = Natural(left) + Gap + Natural(right) > ActualWidth;
+        if (want != below) Place(want);
+    }
+
+    void Place(bool under)
+    {
+        below = under;
+        SetRow(right, under ? 1 : 0);
+        SetColumn(right, under ? 0 : 1);
+        SetColumnSpan(right, under ? 2 : 1);
+        right.HorizontalAlignment = under ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        right.Margin = new Thickness(under ? 0 : Gap, under ? 8 : 0, 0, 0);
+    }
+}

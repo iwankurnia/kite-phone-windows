@@ -112,21 +112,28 @@ internal abstract class LibraryPage : UserControl
         if (below != headWrapped && Head.ActualWidth > 0) PlaceHeadRight(below);
     }
 
-    /// <summary>Lays the page out: the head, the progress strip, then BODY (with the empty-state words over it).</summary>
-    protected void Build(UIElement body)
+    /// <summary>Lays the page out: the head, the progress strip, BAR (a search or filter row, if any), then BODY
+    /// with the empty-state words over it (over the body only, never over the bar).</summary>
+    protected void Build(UIElement body, UIElement? bar = null)
     {
         HeadRight.Children.Add(Again);
         var g = new Grid();
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         g.Children.Add(Head);
         Grid.SetRow(progressRow, 1);
         g.Children.Add(progressRow);
-        Grid.SetRow(body, 2);
+        if (bar is not null)
+        {
+            Grid.SetRow(bar, 2);
+            g.Children.Add(bar);
+        }
+        Grid.SetRow(body, 3);
         g.Children.Add(body);
         Empty.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetRow(Empty, 2);
+        Grid.SetRow(Empty, 3);
         g.Children.Add(Empty);
         Content = g;
     }

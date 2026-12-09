@@ -40,6 +40,7 @@ public static class DemoMain
         var agent = new FakeAgent(Has("--away"), noPhones: false);
         var w = new PhoneWindow(agent) { Title = Arg("--title", "Phone") };
         if (Has("--max")) w.WindowState = WindowState.Maximized;
+        if (double.TryParse(Arg("--width", ""), out var width)) w.Width = width;
         w.Loaded += async (_, _) =>
         {
             await Task.Delay(300);

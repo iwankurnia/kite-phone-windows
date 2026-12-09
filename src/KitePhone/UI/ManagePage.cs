@@ -27,7 +27,7 @@ internal sealed class ManagePage : LibraryPage
     // which apps (KiteOS, owner 2026-12-08): all of them, the phone's own (system) or those a person
     // installed (user, the first shown)
     readonly PillGroup kind = new([("all", "All"), ("system", "System"), ("user", "User")], "user", "Which apps");
-    readonly DockPanel filterRow = new() { LastChildFill = true, Margin = new Thickness(24, 0, 24, 8) };
+    readonly FitRow filterRow;
     readonly StackPanel filters = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     AppRow? pressed;
     Point pressAt;
@@ -37,15 +37,12 @@ internal sealed class ManagePage : LibraryPage
         search.Changed += Fill;
         sort.Changed += _ => Fill();
         kind.Changed += _ => Fill();
-        // the search and the two choices sit on their own row under the title, so the title is never cut
+        // the search and the two choices sit on their own row under the title, so the title is never cut; the
+        // choices move under the search when the window is too narrow for both
         sort.Margin = new Thickness(0, 0, 8, 0);
         filters.Children.Add(sort);
         filters.Children.Add(kind);
-        DockPanel.SetDock(filters, Dock.Right);
-        filterRow.Children.Add(filters);
-        search.HorizontalAlignment = HorizontalAlignment.Left;
-        search.Margin = new Thickness(0, 0, 12, 0);
-        filterRow.Children.Add(search);
+        filterRow = new FitRow(search, filters) { Margin = new Thickness(24, 0, 24, 8) };
         HeadRight.Children.Add(Ui.Button("Install...", Ui.GAdd, click: (_, _) => ChooseAndInstall()));
 
         list.SetResourceReference(StyleProperty, "KiteBareList");
@@ -81,11 +78,7 @@ internal sealed class ManagePage : LibraryPage
             Menu(r.App, list);
             e.Handled = true;
         };
-        var body = new DockPanel();
-        DockPanel.SetDock(filterRow, Dock.Top);
-        body.Children.Add(filterRow);
-        body.Children.Add(list);
-        Build(body);
+        Build(list, filterRow);
         Reset();
     }
 
