@@ -67,7 +67,7 @@ UseWindowsForms, Nullable, ImplicitUsings, the two `<Using Remove>` lines, Runti
 
 - An Android emulator (`emulator-5554`, Android 17 / API 37) is running and attached to the adb server on port
   5039. Tools: `tools\scrcpy\scrcpy-win64-v5.0.1\` (adb.exe, scrcpy.exe, scrcpy-server) and
-  `tools\dl\kite-phone-companion-1.0.28.apk`. Set `ANDROID_ADB_SERVER_PORT=5039` and use that adb.
+  `tools\dl\kite-phone-companion-1.0.29.apk`. Set `ANDROID_ADB_SERVER_PORT=5039` and use that adb.
   **Never** run `adb kill-server`, never stop or restart the emulator, never uninstall apps or change phone
   settings beyond what a test needs and undo it. Another builder uses the same emulator at the same time.
 - Close every process you start (scrcpy, test windows, demo exes) before you finish, and list in your report
