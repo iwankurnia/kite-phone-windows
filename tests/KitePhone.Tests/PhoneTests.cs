@@ -145,6 +145,13 @@ public static class PhoneTests
     {
         var a = Companion.ConnectedArgs(150, "eyvan's laptop");
         Assert.Equal("'eyvan'\"'\"'s laptop'", a[11]);
+        // low-latency Wi-Fi on the phone only over Wi-Fi (companion 1.0.40)
+        var s = Companion.ConnectedArgs(75, "k", streaming: true);
+        Assert.Equal("streaming", s[13]);
+        Assert.Equal("true", s[14]);
+        Assert.Equal("wifi_link", s[16]);
+        Assert.Equal("false", s[17]);
+        Assert.Equal("true", Companion.ConnectedArgs(75, "k", true, wifiLink: true)[17]);
         Assert.Null(Companion.AwakeArgs("reboot"));
     }
 

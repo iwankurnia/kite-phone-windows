@@ -77,7 +77,7 @@ public sealed partial class PhoneAgent
         CheckUnlocked(phoneId, serial);
         KeepAwake(phoneId);
         if (_linked.ContainsKey(phoneId))
-            RenewLink(phoneId);         // streaming now: low-latency Wi-Fi on the phone
+            RenewLink(phoneId);         // streaming now: low-latency Wi-Fi on the phone (over Wi-Fi only)
         if (!OpenFrame(s))
             return;
         SpawnMeasured(s);

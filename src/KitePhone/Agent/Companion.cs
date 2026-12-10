@@ -45,9 +45,9 @@ internal static partial class Companion
     public const string WallpaperUri = "content://" + Authority + "/wallpaper";
     public const string EventsUri = "content://" + Authority + "/events";
     public const string PackagesUri = "content://" + Authority + "/packages";
-    /// <summary>39 (1.0.39): the real media volume, full while streaming; 38 (1.0.38): the full-volume hold always released; 37 (1.0.37): MEDIA, the media volume in hello and media events; 36 (1.0.36): media volume full while windows are open; 35 (1.0.35): no app-window detection, keys untouched; 34 (1.0.34): DUMP; 33 (1.0.33): pagers, any video element; 32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
+    /// <summary>40 (1.0.40): low-latency Wi-Fi only over Wi-Fi (wifi_link), one lock; 39 (1.0.39): the real media volume, full while streaming; 38 (1.0.38): the full-volume hold always released; 37 (1.0.37): MEDIA, the media volume in hello and media events; 36 (1.0.36): media volume full while windows are open; 35 (1.0.35): no app-window detection, keys untouched; 34 (1.0.34): DUMP; 33 (1.0.33): pagers, any video element; 32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
     /// clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon bundles.</summary>
-    public const int MinVersion = 39;
+    public const int MinVersion = 40;
     public const string Grant = "android.permission.WRITE_SECURE_SETTINGS";
     public const string SetupActivity = Package + "/.SetupActivity";
     public const string AwakeActivity = Package + "/.AwakeActivity";
@@ -101,13 +101,17 @@ internal static partial class Companion
     }
 
     // ---- shell words ----
-    /// <summary>KiteOS companion.connected_args: this computer (NAME) is connected for SECONDS.</summary>
-    public static string[] ConnectedArgs(int seconds, string? name, bool streaming = false, bool vibrate = false) =>
+    /// <summary>KiteOS companion.connected_args: this computer (NAME) is connected for SECONDS;
+    /// STREAMING: it shows the phone's apps now (media volume full meanwhile); WIFI_LINK: over
+    /// Wi-Fi, not a cable (companion 1.0.40+: Wi-Fi power saving off only while streaming over
+    /// Wi-Fi; over a cable the low-latency lock broke the phone's own Wi-Fi, 2026-12-10).</summary>
+    public static string[] ConnectedArgs(int seconds, string? name, bool streaming = false, bool vibrate = false, bool wifiLink = false) =>
     [
         "am", "broadcast", "-a", Package + ".CONNECTED", "-p", Package,
         "--ei", "for", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "--es", "name", Text.ShellQuote(string.IsNullOrEmpty(name) ? "KiteOS" : name),
         "--ez", "streaming", streaming ? "true" : "false",
+        "--ez", "wifi_link", wifiLink ? "true" : "false",
         "--ez", "vibrate", vibrate ? "true" : "false",
     ];
 

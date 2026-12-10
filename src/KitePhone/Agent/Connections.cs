@@ -635,7 +635,7 @@ public sealed partial class PhoneAgent
         if (SerialOf(phoneId) is { } serial)
         {
             var streaming = _sessions.Keys.Any(k => k.Item1 == phoneId);
-            var args = Companion.ConnectedArgs(LinkFor, _hostName, streaming, _settings.Vibrate);
+            var args = Companion.ConnectedArgs(LinkFor, _hostName, streaming, _settings.Vibrate, AdbText.IsWifi(serial));
             Rt.Background(() => Adb.Shell(serial, 15, args));
         }
         return true;
