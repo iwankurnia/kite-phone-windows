@@ -316,7 +316,10 @@ public sealed partial class PhoneAgent
             {
                 // our own client: the same choices, read back from scrcpy's arguments; H.265 only where Windows
                 // has a decoder for it
-                var request = KitePhone.Stream.ServerArgs.FromScrcpyArgs(argv);
+                // the phone draws 70 % of the window's pixels (1920 at most), Windows scales the picture up
+                // and never beyond the phone's own screen resolution; Windows scales the picture up
+                var phone = Reg.Get(s.PhoneId)?.Screen is { Length: >= 2 } sc && sc[0] > 0 && sc[1] > 0 ? (sc[0], sc[1]) : ((int, int)?)null;
+                var request = KitePhone.Stream.ServerArgs.Shared(KitePhone.Stream.ServerArgs.FromScrcpyArgs(argv) with { PhoneScreen = phone });
                 if (request.Codec == "h265" && !Rt.HevcDecoder)
                     request = request with { Codec = "h264", CodecOptions = "" };
                 me = Rt.SpawnStream(new KitePhone.Stream.StreamSpec(Adb.Path, Adb.Env, Tools.ScrcpyServer, request),

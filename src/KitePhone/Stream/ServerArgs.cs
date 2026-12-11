@@ -33,6 +33,9 @@ public sealed record StreamRequest
     public bool SystemDecorations { get; init; } = true;
     public string? ImePolicy { get; init; }
     public string Title { get; init; } = "";
+    /// <summary>The phone's own screen in pixels (either order), or null: a display or video is never asked for
+    /// beyond it (owner, 2026-12-11: the laptop scales the picture up instead).</summary>
+    public (int W, int H)? PhoneScreen { get; init; }
 
     /// <summary>The app's package (an app on its own display), else null (the phone's own screen).</summary>
     public string? Package => StartApp is { Length: > 0 } s ? s.TrimStart('+') : null;
@@ -128,21 +131,68 @@ public static class ServerArgs
     public static List<string> ShellWords(StreamRequest r, uint scid) =>
         ["CLASSPATH=" + DevicePath(scid), "app_process", "/", "com.genymobile.scrcpy.Server", .. ServerOptions(r, scid)];
 
-    /// <summary>The flex display's size for a picture area of W × H pixels: both sides shrink together so the longer
-    /// is at most MAXSIDE (scrcpy-server only clips the long side, which changes the shape: the macOS edition's
-    /// PhoneResolution.maxSide), even numbers, at least 8.</summary>
-    public static (int W, int H)? DisplayPixels(int w, int h, int maxSide = 1920)
+    /// <summary>How much of the window's pixels the phone draws (the macOS edition's PhoneResolution.share, owner
+    /// 2026-12-11): asking a phone for a whole full-screen window makes its encoder struggle or fail (a green
+    /// picture), so it draws at 70 % and Windows scales the picture up on the GPU. The dpi falls with the pixels, so
+    /// one dp stays the same size on the screen.</summary>
+    public const double Share = 0.7;
+
+    /// <summary>scrcpy's own advice when an encoder refuses a size (doc/video.md, "-m1920"): the longest side.</summary>
+    public const int MaxSide = 1920;
+
+    /// <summary>The flex display's size for a picture area of W × H screen pixels: SHARE of them, then both sides
+    /// shrink together so the longer is at most MAXSIDE (scrcpy-server only clips the long side, which changes the
+    /// shape), multiples of 8 (what encoders like), at least 8.</summary>
+    public static (int W, int H)? DisplayPixels(int w, int h, int maxSide = MaxSide, double share = Share,
+        (int W, int H)? phoneScreen = null)
     {
         if (w < 1 || h < 1)
             return null;
-        double fw = w, fh = h, longSide = Math.Max(fw, fh);
+        double fw = w * share, fh = h * share, longSide = Math.Max(fw, fh);
+        double k = 1;
         if (maxSide > 0 && longSide > maxSide)
+            k = maxSide / longSide;
+        // never wider or taller than the phone's own screen as it stands (a landscape window on a portrait phone
+        // is limited by its width: encoders are made for the screen they sit behind)
+        if (phoneScreen is { W: > 0, H: > 0 } ps)
+            k = Math.Min(k, Math.Min(ps.W / (fw * k) * k, ps.H / (fh * k) * k));
+        fw *= k;
+        fh *= k;
+        int Eight(double v) => Math.Max(8, (int)Math.Round(v / 8) * 8);
+        return (Math.Min(Eight(fw), 0xFFF8), Math.Min(Eight(fh), 0xFFF8));
+    }
+
+    /// <summary>The request with the phone drawing SHARE of the window's pixels: a following display's "WxH/dpi"
+    /// (the dpi scaled the same way) and the video's max_size. A display of the phone's own size (phone-size mode)
+    /// is the phone's and stays; its video is scaled through max_size.</summary>
+    public static StreamRequest Shared(StreamRequest r, double share = Share)
+    {
+        if (r.Flex && r.NewDisplay is { } nd && ParseDisplay(nd) is { } d &&
+            DisplayPixels(d.W, d.H, MaxSide, share, r.PhoneScreen) is { } px)
         {
-            var k = maxSide / longSide;
-            fw *= k;
-            fh *= k;
+            var k = (double)Math.Max(px.W, px.H) / Math.Max(d.W, d.H);
+            var dpi = Math.Max(60, (int)Math.Round(d.Dpi * k));
+            r = r with { NewDisplay = $"{px.W}x{px.H}/{dpi}" };
         }
-        int Even(double v) => Math.Max(8, (int)Math.Round(v / 2) * 2);
-        return (Math.Min(Even(fw), 0xFFFF), Math.Min(Even(fh), 0xFFFF));
+        if (r.MaxSize > 0)
+        {
+            var most = r.PhoneScreen is { W: > 0, H: > 0 } ps ? Math.Min(MaxSide, Math.Max(ps.W, ps.H)) : MaxSide;
+            r = r with { MaxSize = Math.Min(most, Math.Max(8, (int)Math.Round(r.MaxSize * share / 8) * 8)) };
+        }
+        return r;
+    }
+
+    /// <summary>"WxH/dpi" as numbers, or null.</summary>
+    public static (int W, int H, int Dpi)? ParseDisplay(string text)
+    {
+        var parts = text.Split('/');
+        var size = parts[0].Split('x');
+        if (parts.Length != 2 || size.Length != 2 ||
+            !int.TryParse(size[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var w) ||
+            !int.TryParse(size[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var h) ||
+            !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dpi) ||
+            w < 1 || h < 1 || dpi < 1)
+            return null;
+        return (w, h, dpi);
     }
 }

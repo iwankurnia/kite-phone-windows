@@ -315,6 +315,8 @@ public static class Demo
             SystemDecorations = false, ImePolicy = "hide",
             Codec = Environment.GetEnvironmentVariable("KITE_DEMO_CODEC") ?? "h264", VideoBufferMs = int.TryParse(Environment.GetEnvironmentVariable("KITE_DEMO_BUFFER"), out var b) ? b : 0,
         };
+        if (Environment.GetEnvironmentVariable("KITE_DEMO_FULL_PIXELS") != "1")
+            req = KitePhone.Stream.ServerArgs.Shared(req);
         var t0 = DateTime.UtcNow;
         stream = new KitePhone.Stream.PhoneStream(new KitePhone.Stream.StreamSpec(Tool("adb.exe"),
             new Dictionary<string, string?> { ["ANDROID_ADB_SERVER_PORT"] = port }, Tool("scrcpy-server"), req),

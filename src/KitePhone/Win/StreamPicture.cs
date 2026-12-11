@@ -78,6 +78,7 @@ internal sealed class StreamPicture : HwndHost
         resizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ResizeDebounceMs) };
         resizeTimer.Tick += (_, _) => { resizeTimer.Stop(); SendResize(); };
         stream.SessionChanged += () => Dispatcher.BeginInvoke(NewSession);
+        new Thread(Pump) { IsBackground = true, Name = "phone picture packets" }.Start();
     }
 
     // ---------------------------------------------------------------- the window and composition
@@ -165,6 +166,7 @@ internal sealed class StreamPicture : HwndHost
     /// <summary>One decoder and its visual, for one video session (one frame size).</summary>
     sealed class Player(StreamPicture owner, int session, int width, int height, string codec)
     {
+        public readonly System.Collections.Concurrent.BlockingCollection<StreamPacket> Queue = new();
         public readonly int Session = session, Width = width, Height = height;
         public MediaPlayer? Media;
         public MediaStreamSource? Source;
@@ -187,6 +189,10 @@ internal sealed class StreamPicture : HwndHost
                 owner.Post(() => owner.OnPlayerFailed(this, $"{e.Error} {e.ErrorMessage} {e.ExtendedErrorCode?.HResult:x8}"));
                 if (owner.compositor is { } c)
             {
+                // the surface is the video's own size, set once: the brush scales it into the window on the GPU.
+                // Resizing the surface empties it (a green picture) until the phone sends another frame, and a
+                // still app (WhatsApp) sends none (found on a real phone, 2026-12-11)
+                Media.SetSurfaceSize(new Windows.Foundation.Size(Width, Height));
                 var surface = Media.GetSurface(c);
                 var brush = c.CreateSurfaceBrush(surface.CompositionSurface);
                 brush.Stretch = CompositionStretch.Fill;
@@ -213,18 +219,9 @@ internal sealed class StreamPicture : HwndHost
                     e.Request.Sample = null;
                     return;
                 }
-                if (!owner.TakeCarried(Session, out p) && !owner.stream.TryTake(out p, 500))
-                    continue;
-                if (p.Session < Session)
-                    continue;                           // an older size's: dropped
-                if (p.Session > Session)
-                {
-                    // the next session's first packet (its configuration and key frame): its player starts with it
-                    owner.Carry(p);
-                    e.Request.Sample = null;
-                    return;
-                }
-                break;
+                // only this session's packets come here (Route): never another player's key frame
+                if (Queue.TryTake(out p, 500))
+                    break;
             }
             Pace(p);
             var now = Stopwatch.GetTimestamp();
@@ -263,30 +260,49 @@ internal sealed class StreamPicture : HwndHost
         }
     }
 
-    StreamPacket? carried;
-    readonly object carriedLock = new();
+    // ---- one reader hands every packet to the player of its session (a new size's first packet is its
+    // configuration and key frame: if the old player took it, the new one could only show green until the phone's
+    // next key frame, which a still app never sends; found on a real phone, 2026-12-11)
+    readonly object route = new();
+    readonly List<Player> routed = [];
+    readonly List<StreamPacket> early = [];
+    const int MostEarly = 300;
 
-    void Carry(StreamPacket p)
+    void Pump()
     {
-        lock (carriedLock)
-            carried = p;
+        while (!closed && !stream.Ended)
+        {
+            if (!stream.TryTake(out var p, 500))
+                continue;
+            lock (route)
+            {
+                if (routed.Find(x => x.Session == p.Session && !x.Stopped) is { } player)
+                {
+                    player.Queue.Add(p);
+                    continue;
+                }
+                // its player is not made yet: held for it (older sessions' packets are of no more use)
+                if (early.Count > 0 && early[^1].Session > p.Session)
+                    continue;
+                early.RemoveAll(x => x.Session < p.Session);
+                if (early.Count >= MostEarly)
+                    early.RemoveAt(0);
+                early.Add(p);
+            }
+        }
     }
 
-    bool TakeCarried(int session, out StreamPacket p)
+    void Register(Player player)
     {
-        lock (carriedLock)
+        lock (route)
         {
-            if (carried is { } c && c.Session == session)
-            {
-                carried = null;
-                p = c;
-                return true;
-            }
-            if (carried is { } old && old.Session < session)
-                carried = null;
+            routed.RemoveAll(x => x.Stopped);
+            routed.Add(player);
+            foreach (var p in early)
+                if (p.Session == player.Session)
+                    player.Queue.Add(p);
+            early.RemoveAll(x => x.Session <= player.Session);
         }
-        p = default;
-        return false;
     }
 
     void Post(Action a)
@@ -304,6 +320,7 @@ internal sealed class StreamPicture : HwndHost
             return;
         next?.Stop();
         next = new Player(this, stream.Session, stream.FrameWidth, stream.FrameHeight, stream.Codec);
+        Register(next);
         try
         {
             next.Start();
@@ -357,7 +374,7 @@ internal sealed class StreamPicture : HwndHost
         }
     }
 
-    /// <summary>The picture letterboxed in the window, at the GPU's scale; the decoder draws at the shown size.</summary>
+    /// <summary>The picture letterboxed in the window, scaled by the GPU (the decoder draws at the video's size).</summary>
     void Layout()
     {
         if (hwnd == IntPtr.Zero)
@@ -370,8 +387,6 @@ internal sealed class StreamPicture : HwndHost
             var (x, y, w, h) = Fit(p.Width, p.Height, r.Width, r.Height);
             v.Offset = new System.Numerics.Vector3((float)x, (float)y, 0);
             v.Size = new System.Numerics.Vector2((float)w, (float)h);
-            if (w >= 1 && h >= 1)
-                p.Media.SetSurfaceSize(new Windows.Foundation.Size(Math.Round(w), Math.Round(h)));
         }
     }
 
@@ -415,7 +430,7 @@ internal sealed class StreamPicture : HwndHost
         if (closed || hwnd == IntPtr.Zero || stream.Session == 0)
             return;
         GetClientRect(hwnd, out var r);
-        if (ServerArgs.DisplayPixels(r.Width, r.Height) is not { } px || px == lastResize)
+        if (ServerArgs.DisplayPixels(r.Width, r.Height, phoneScreen: stream.Request.PhoneScreen) is not { } px || px == lastResize)
             return;
         lastResize = px;
         stream.Send(ControlMessage.Resize(px.W, px.H));

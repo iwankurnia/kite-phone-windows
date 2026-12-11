@@ -85,10 +85,25 @@ public static class StreamTests
                     words.Contains("new_display=1080x2400/420") && words.Contains("video_bit_rate=8000000"));
         Assert.Equal("scrcpy_abcdef01", ServerArgs.SocketName(0xABCDEF01));
         Assert.Throws<ArgumentException>(() => ServerArgs.ServerOptions(r with { NewDisplay = "1x1;reboot" }, 1));
-        // the flex display: both sides scaled to 1920 at most, even
-        Assert.Equal((960, 1920), ServerArgs.DisplayPixels(1000, 2000));
-        Assert.Equal((800, 600), ServerArgs.DisplayPixels(801, 601));
+        // the flex display: 70 % of the window's pixels, both sides scaled to 1920 at most, multiples of 8
+        Assert.Equal((1344, 840), ServerArgs.DisplayPixels(1920, 1200));       // a full-screen laptop window
+        Assert.Equal((1920, 1080), ServerArgs.DisplayPixels(3840, 2160));      // a 4K screen: capped, same shape
+        Assert.Equal((960, 1920), ServerArgs.DisplayPixels(1000, 2000, share: 1));
+        Assert.Equal((800, 600), ServerArgs.DisplayPixels(801, 601, share: 1));
         Assert.Null(ServerArgs.DisplayPixels(0, 10));
+        // never wider or taller than the phone's own screen (1080x2340): a wide window is limited by its width
+        Assert.Equal((1080, 616), ServerArgs.DisplayPixels(2400, 1370, phoneScreen: (1080, 2340)));
+        Assert.Equal((752, 1680), ServerArgs.DisplayPixels(1080, 2400, phoneScreen: (1080, 2340)));  // inside it: as before
+        Assert.Equal((1080, 616), ServerArgs.DisplayPixels(1920, 1098, phoneScreen: (1080, 2340)));  // a full-screen window
+        Assert.Equal("1080x616/108", ServerArgs.Shared(new StreamRequest
+            { Flex = true, NewDisplay = "2400x1370/240", PhoneScreen = (1080, 2340) }).NewDisplay);
+        // the first display and the video scaled the same way; a phone-size display stays the phone's
+        var shared = ServerArgs.Shared(new StreamRequest { Flex = true, NewDisplay = "1080x2400/240", MaxSize = 0 });
+        Assert.Equal("752x1680/168", shared.NewDisplay);
+        var phoneSize = ServerArgs.Shared(new StreamRequest { NewDisplay = "1080x2400/420", MaxSize = 1600 });
+        Assert.Equal("1080x2400/420", phoneSize.NewDisplay);
+        Assert.Equal(1120, phoneSize.MaxSize);
+        Assert.Equal(1920, ServerArgs.Shared(new StreamRequest { MaxSize = 4000 }).MaxSize);
     }
 
     public static void WindowsKeysAsAndroidKeys()
