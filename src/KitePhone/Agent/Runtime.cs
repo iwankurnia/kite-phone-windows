@@ -129,6 +129,39 @@ internal class AgentRuntime
         }
     }
 
+    /// <summary>App windows show our own stream (GPU picture, our input) instead of scrcpy.exe's window; scrcpy.exe
+    /// again with KITE_PHONE_SCRCPY=1 (a way back while the own picture is new).</summary>
+    public virtual bool OwnPicture => Environment.GetEnvironmentVariable("KITE_PHONE_SCRCPY") != "1";
+
+    /// <summary>Our own stream for one window (Stream/PhoneStream.cs).</summary>
+    public virtual IChildProcess SpawnStream(KitePhone.Stream.StreamSpec spec, Action<string>? onLine, Action<int>? onExit) =>
+        new KitePhone.Stream.PhoneStream(spec, onLine, onExit);
+
+    static bool? hevc;
+
+    /// <summary>Windows can decode H.265 (the HEVC Video Extensions are installed); asked once.</summary>
+    public virtual bool HevcDecoder
+    {
+        get
+        {
+            if (hevc is { } known)
+                return known;
+            try
+            {
+                var found = new Windows.Media.Core.CodecQuery().FindAllAsync(Windows.Media.Core.CodecKind.Video,
+                    Windows.Media.Core.CodecCategory.Decoder, Windows.Media.Core.CodecSubtypes.VideoFormatHevc)
+                    .AsTask().GetAwaiter().GetResult();
+                hevc = found.Count > 0;
+            }
+            catch (Exception e)
+            {
+                AgentLog.Write("hevc: " + e.Message);
+                hevc = false;
+            }
+            return hevc.Value;
+        }
+    }
+
     /// <summary>scrcpy's top-level visible SDL window of process PID, or zero.</summary>
     public virtual IntPtr FindWindow(int pid) => WindowFinder.Find(pid);
 

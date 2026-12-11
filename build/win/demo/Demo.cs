@@ -1,6 +1,7 @@
 // Demo and checks for the Windows integration (build/win). WinDemo.exe <folder>: every <n>.cmd file dropped
 // into the folder is one command, run in name order on the UI thread; results go to <folder>\log.txt.
 //
+//   stream W H [PKG]   an AppFrame with our own stream (no scrcpy.exe): GPU picture, our input (adb port: KITE_DEMO_ADB_PORT, 5037)
 //   frame W H          an AppFrame for Settings (W x H physical px), scrcpy started as the agent will, adopted
 //   click X Y          left click posted to scrcpy's window (its client coordinates)
 //   button NAME        a title-bar button through UI Automation: back | fit | full | min | max | close
@@ -52,6 +53,7 @@ public static class Demo
         dir = args.Length > 0 ? args[0] : Path.Combine(Path.GetTempPath(), "windemo");
         Directory.CreateDirectory(dir);
         log = Path.Combine(dir, "log.txt");
+        KitePhone.Agent.AgentLog.File = Path.Combine(dir, "agent.log");
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.ThemeMode = ThemeMode.System;
         app.DispatcherUnhandledException += (_, e) =>
@@ -109,8 +111,28 @@ public static class Demo
         var n = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         switch (a[0])
         {
+            case "stream": OpenStream(int.Parse(n[0]), int.Parse(n[1]), n.Length > 2 ? n[2] : "com.android.settings"); break;
             case "frame": OpenFrame(int.Parse(n[0]), int.Parse(n[1]), n.Skip(2).ToArray()); break;
             case "click": Click(int.Parse(n[0]), int.Parse(n[1])); break;
+            case "wheels":
+            {
+                // wheels COUNT DELTA EVERY_MS [h]: WM_MOUSEWHEEL (or HWHEEL) over the picture's middle, a touchpad's run
+                int count = int.Parse(n[0]), delta = int.Parse(n[1]), every = int.Parse(n[2]);
+                int msg = n.Length > 3 && n[3] == "h" ? 0x020E : Native.WM_MOUSEWHEEL;
+                var w = frame!.Picture;
+                Native.GetClientRect(w, out var r);
+                var pt = new Native.POINT { X = r.Width / 2, Y = r.Height / 2 };
+                Native.ClientToScreen(w, ref pt);
+                int sent = 0;
+                var t = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(every) };
+                t.Tick += (_, _) =>
+                {
+                    Native.PostMessage(w, msg, (IntPtr)(int)((uint)(ushort)(short)delta << 16), Native.MakeLParam(pt.X, pt.Y));
+                    if (++sent >= count) t.Stop();
+                };
+                t.Start();
+                break;
+            }
             case "button": frame?.InvokeButton(rest); break;
             case "scroll":
                 PhoneKeys.TestForeground = frame;
@@ -150,6 +172,20 @@ public static class Demo
                     Native.SWP_NOMOVE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
                 break;
             case "full": frame?.ToggleFullScreen(); break;
+            case "restore": frame?.Activate(); break;
+            case "editkeys": frame?.Keys?.OpenEditor(); break;
+            case "togglekeys": frame?.Keys?.Toggle(); break;
+            case "screen":
+            {
+                // screen FILE: the screen under the frame (the frame and any window over it, such as the key editor)
+                Native.GetWindowRect(frame!.Handle, out var wr);
+                using var bmp = new System.Drawing.Bitmap(wr.Width, wr.Height);
+                using (var g = System.Drawing.Graphics.FromImage(bmp))
+                    g.CopyFromScreen(wr.Left, wr.Top, 0, 0, bmp.Size);
+                bmp.Save(rest);
+                Log("screen " + rest);
+                break;
+            }
             case "capture": Capture(frame!.Handle, rest); break;
             case "wpfcap": WpfCapture(frame!.Window, rest); break;
             case "piccap": Capture(frame!.Picture, rest); break;
@@ -256,6 +292,39 @@ public static class Demo
             case "quit": Quit(); break;
             default: Log("unknown command"); break;
         }
+    }
+
+    static KitePhone.Stream.PhoneStream? stream;
+
+    static string Tool(string rel) => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, @"..\..\..\..\..\..\..\tools\scrcpy\scrcpy-win64-v5.0.1", rel));
+
+    static void OpenStream(int w, int h, string pkg)
+    {
+        var (_, _, scale) = frames.Screen();
+        var exe = Environment.ProcessPath!;
+        frame = (AppFrame)frames.Open(new AppFrameRequest(Paths.AppIdFor("demo1", pkg), pkg, iconPng, w, h, ShowFit: true,
+            FitIsPhone: false, $"\"{exe}\" launch demo1 {pkg}"));
+        frame.BackPressed += () => Log("event BackPressed");
+        frame.ScrollKey += up => Log($"event ScrollKey up={up}");
+        frame.ClosedByUser += () => { Log("event ClosedByUser"); stream?.Stop(); };
+        int dpi = (int)Math.Round(160 * scale);
+        var port = Environment.GetEnvironmentVariable("KITE_DEMO_ADB_PORT") is { Length: > 0 } p ? p : "5037";
+        var req = new KitePhone.Stream.StreamRequest
+        {
+            Serial = "emulator-5554", NewDisplay = $"{w}x{h}/{dpi}", Flex = true, MaxFps = 60, StartApp = pkg,
+            SystemDecorations = false, ImePolicy = "hide",
+            Codec = Environment.GetEnvironmentVariable("KITE_DEMO_CODEC") ?? "h264", VideoBufferMs = int.TryParse(Environment.GetEnvironmentVariable("KITE_DEMO_BUFFER"), out var b) ? b : 0,
+        };
+        var t0 = DateTime.UtcNow;
+        stream = new KitePhone.Stream.PhoneStream(new KitePhone.Stream.StreamSpec(Tool("adb.exe"),
+            new Dictionary<string, string?> { ["ANDROID_ADB_SERVER_PORT"] = port }, Tool("scrcpy-server"), req),
+            line => Log($"stream +{(DateTime.UtcNow - t0).TotalMilliseconds:0}ms: {line}"),
+            code => Log($"stream ended {code}"));
+        frame.Attach(stream);
+        frame.Own!.FirstPicture += () => Log($"first picture +{(DateTime.UtcNow - t0).TotalMilliseconds:0}ms");
+        var hevc = new Windows.Media.Core.CodecQuery().FindAllAsync(Windows.Media.Core.CodecKind.Video,
+            Windows.Media.Core.CodecCategory.Decoder, Windows.Media.Core.CodecSubtypes.VideoFormatHevc).AsTask().GetAwaiter().GetResult();
+        Log($"stream started ({req.Codec}; HEVC decoders on this PC: {hevc.Count})");
     }
 
     static void OpenFrame(int w, int h, string[] keyboard)

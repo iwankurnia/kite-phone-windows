@@ -55,7 +55,7 @@ internal sealed class FakeAdb : IAdb
     public bool Called(string part) => Calls.Any(c => c.Contains(part, StringComparison.Ordinal));
 }
 
-internal sealed class FakeChild(ChildSpec spec, Action<string>? onLine, Action<int>? onExit, int id) : IChildProcess
+internal class FakeChild(ChildSpec spec, Action<string>? onLine, Action<int>? onExit, int id) : IChildProcess
 {
     public ChildSpec Spec { get; } = spec;
     public int Id { get; } = id;
@@ -78,6 +78,28 @@ internal sealed class FakeChild(ChildSpec spec, Action<string>? onLine, Action<i
     public void Line(string line) => onLine?.Invoke(line);
     public void End(int code) => onExit?.Invoke(code);
     public string Args => string.Join(' ', Spec.Args);
+}
+
+/// <summary>Our own stream as the agent sees it: a child process (its args say what was asked) and a stream.</summary>
+internal sealed class FakeStream(KitePhone.Stream.StreamSpec stream, Action<string>? onLine, Action<int>? onExit, int id)
+    : FakeChild(new ChildSpec("stream", ["stream", "--codec=" + stream.Request.Codec, "--start-app=" + stream.Request.StartApp,
+        "--new-display=" + stream.Request.NewDisplay], stream.Env), onLine, onExit, id), KitePhone.Stream.IPhoneStream
+{
+    public readonly List<byte[]> Sent = [];
+    public KitePhone.Stream.StreamRequest Request => stream.Request;
+    public string Codec => stream.Request.Codec;
+    public int FrameWidth => 720;
+    public int FrameHeight => 1600;
+    public int Session => 1;
+    public event Action? SessionChanged { add { } remove { } }
+    public bool TryTake(out KitePhone.Stream.StreamPacket packet, int timeoutMs)
+    {
+        packet = default;
+        return false;
+    }
+    public void Send(byte[] message) => Sent.Add(message);
+    public void RequestKeyFrame() { }
+    public bool Ended => Stopped;
 }
 
 internal sealed class FakeRuntime() : AgentRuntime(null)
@@ -133,6 +155,19 @@ internal sealed class FakeRuntime() : AgentRuntime(null)
     public override LinkQuality? MeasureLink(string host) => Quality;
     public override int? PingOnce(string host) => 7;
     public override IntPtr FindWindow(int pid) => Window;
+    /// <summary>The scrcpy.exe path unless a test turns our own client on.</summary>
+    public bool Own;
+    public override bool OwnPicture => Own;
+    public override bool HevcDecoder => Hevc;
+    public bool Hevc = true;
+    public readonly List<KitePhone.Stream.StreamSpec> Streams = [];
+    public override IChildProcess SpawnStream(KitePhone.Stream.StreamSpec spec, Action<string>? onLine, Action<int>? onExit)
+    {
+        Streams.Add(spec);
+        var c = new FakeStream(spec, onLine, onExit, -1 - Streams.Count);
+        Children.Add(c);
+        return c;
+    }
     public override void OpenWithDefaultApp(string path) => Opened.Add(path);
 
     public IEnumerable<FakeChild> Running(string part) => Children.Where(c => !c.Stopped && c.Args.Contains(part, StringComparison.Ordinal));

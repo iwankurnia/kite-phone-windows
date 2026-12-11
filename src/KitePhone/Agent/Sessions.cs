@@ -309,11 +309,26 @@ public sealed partial class PhoneAgent
                 _settings.ScreenOff, st.Rate, s.Codec, st.BufferMs, st.Fps, st.AudioRate, st.AudioBufferMs, s.EncoderOptions);
         argv.AddRange(Streaming.HiddenWindowArgs(s.ClientWidth, s.ClientHeight, argv.Contains("--flex-display")));
         IChildProcess? me = null;
+        var own = Rt.OwnPicture;
         try
         {
-            me = Rt.Spawn(new ChildSpec(Tools.Scrcpy, argv, ScrcpyEnv()),
-                line => OnSessionLine(s, me, line),
-                code => OnSessionEnd(s, me, code));
+            if (own)
+            {
+                // our own client: the same choices, read back from scrcpy's arguments; H.265 only where Windows
+                // has a decoder for it
+                var request = KitePhone.Stream.ServerArgs.FromScrcpyArgs(argv);
+                if (request.Codec == "h265" && !Rt.HevcDecoder)
+                    request = request with { Codec = "h264", CodecOptions = "" };
+                me = Rt.SpawnStream(new KitePhone.Stream.StreamSpec(Adb.Path, Adb.Env, Tools.ScrcpyServer, request),
+                    line => OnSessionLine(s, me, line),
+                    code => OnSessionEnd(s, me, code));
+            }
+            else
+            {
+                me = Rt.Spawn(new ChildSpec(Tools.Scrcpy, argv, ScrcpyEnv()),
+                    line => OnSessionLine(s, me, line),
+                    code => OnSessionEnd(s, me, code));
+            }
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
@@ -329,6 +344,11 @@ public sealed partial class PhoneAgent
         s.Log = "";
         s.Window = IntPtr.Zero;
         Rt.Cancel(s.LookTimer);
+        if (own && me is KitePhone.Stream.IPhoneStream stream)
+        {
+            try { s.Frame?.Attach(stream); } catch (Exception e) { AgentLog.Write("attach: " + e.Message); }
+            return;
+        }
         LookForWindow(s, me);
     }
 

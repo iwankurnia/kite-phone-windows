@@ -122,6 +122,9 @@ public interface IAppFrame
     string AppId { get; }
     /// <summary>Takes scrcpy's top-level window (found by process id) into the frame and hides the splash.</summary>
     void Adopt(IntPtr scrcpyWindow);
+    /// <summary>Shows our own stream in the frame (GPU picture, our input) in place of scrcpy's window; the splash
+    /// goes when the first picture is on the screen.</summary>
+    void Attach(KitePhone.Stream.IPhoneStream stream);
     void Activate();
     /// <summary>Closes the frame (the agent ends scrcpy itself).</summary>
     void Close();

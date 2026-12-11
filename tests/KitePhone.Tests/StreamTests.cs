@@ -1,0 +1,211 @@
+// Our own scrcpy client (Stream\*): the wire format against scrcpy 5.0.1's (control_msg.c, demuxer.c), the server's
+// arguments read back from scrcpy.exe's, key codes, tuned touchpad scrolling, and the agent's own-picture path.
+using KitePhone.Agent;
+using KitePhone.Stream;
+
+namespace KitePhone.Tests;
+
+public static class StreamTests
+{
+    static string Hex(byte[] b) => Convert.ToHexString(b).ToLowerInvariant();
+
+    public static void SessionAndPacketHeaders()
+    {
+        // session: the top bit set, bit 0 of byte 3 = the client asked for the size, then width and height
+        byte[] s = [0x80, 0, 0, 1, 0x00, 0x00, 0x02, 0xD0, 0x00, 0x00, 0x06, 0x40];
+        var h = StreamProtocol.ParseHeader(s);
+        Assert.True(h.Session && h.ClientResized);
+        Assert.Equal((720, 1600), (h.Width, h.Height));
+        // a key frame of 5 bytes at pts 1000 µs
+        byte[] p = [0x20, 0, 0, 0, 0, 0, 0x03, 0xE8, 0, 0, 0, 5];
+        h = StreamProtocol.ParseHeader(p);
+        Assert.True(!h.Session && !h.Config && h.KeyFrame);
+        Assert.Equal(1000L, h.Pts);
+        Assert.Equal(5, h.Size);
+        byte[] c = [0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30];
+        h = StreamProtocol.ParseHeader(c);
+        Assert.True(h.Config && !h.Session);
+        Assert.Equal("h264", StreamProtocol.CodecName(0x68323634));
+        Assert.Equal("h265", StreamProtocol.CodecName(0x68323635));
+        Assert.Equal("disabled", StreamProtocol.CodecName(0));
+        Assert.Equal("error", StreamProtocol.CodecName(1));
+        Assert.Null(StreamProtocol.CodecName(0x12345678));
+        var name = new byte[64];
+        "Pixel 9"u8.CopyTo(name);
+        Assert.Equal("Pixel 9", StreamProtocol.DeviceName(name));
+    }
+
+    public static void ControlMessagesMatchScrcpy()
+    {
+        // INJECT_KEYCODE: type, action, keycode, repeat, meta (control_msg.c)
+        Assert.Equal("0000000000420000000000000041", Hex(ControlMessage.Keycode(KeyAction.Down, 66, 0, 0x41)));
+        // INJECT_TOUCH_EVENT: 32 bytes; the mouse pointer is -1; pressure 1.0 = 0xffff
+        var pos = new ControlMessage.Position(10, 20, 720, 1600);
+        var t = ControlMessage.Touch(MotionAction.Down, ControlMessage.PointerMouse, pos, 1, 1, 1);
+        Assert.Equal(32, t.Length);
+        Assert.Equal("0200ffffffffffffffff0000000a00000014" + "02d00640" + "ffff" + "00000001" + "00000001", Hex(t));
+        // INJECT_SCROLL_EVENT: 21 bytes, i16 fixed point of value/16
+        var sc = ControlMessage.Scroll(pos, 0, 1, 0);
+        Assert.Equal(21, sc.Length);
+        Assert.Equal("030000000a0000001402d00640" + "0000" + "0800" + "00000000", Hex(sc));
+        Assert.Equal((short)0x7FFF, ControlMessage.I16Fixed(1));
+        Assert.Equal(unchecked((short)0x8000), ControlMessage.I16Fixed(-1));
+        Assert.Equal((ushort)0xFFFF, ControlMessage.U16Fixed(1));
+        Assert.Equal("0400", Hex(ControlMessage.BackOrScreenOnMsg(KeyAction.Down)));
+        Assert.Equal("11", Hex(ControlMessage.Reset()));
+        Assert.Equal("1502d00640", Hex(ControlMessage.Resize(720, 1600)));
+        var start = ControlMessage.Start("+com.whatsapp");
+        Assert.Equal(16, (int)start[0]);
+        Assert.Equal(13, (int)start[1]);
+        // touch moves and scrolls may be dropped when the socket is busy; presses never
+        Assert.True(ControlMessage.Droppable(ControlMessage.Touch(MotionAction.Move, 5, pos, 1, 0, 0)));
+        Assert.True(ControlMessage.Droppable(sc));
+        Assert.False(ControlMessage.Droppable(t));
+        Assert.False(ControlMessage.Droppable(ControlMessage.Keycode(KeyAction.Up, 66, 0, 0)));
+        // text is cut at 300 bytes, never inside a character
+        var text = ControlMessage.Text(new string('é', 200));
+        Assert.True(text.Length <= 1 + 4 + 300 && (text.Length - 5) % 2 == 0);
+    }
+
+    public static void ServerArgumentsFromScrcpys()
+    {
+        var argv = Streaming.ScrcpyArgs("AQ1", "com.whatsapp", "WhatsApp", "balanced", audio: false, size: "1080x2400/420",
+            rate: "8M", codec: "h265", bufferMs: 40, fps: 60, encoderOptions: false);
+        var r = ServerArgs.FromScrcpyArgs(argv);
+        Assert.Equal("AQ1", r.Serial);
+        Assert.Equal("com.whatsapp", r.Package);
+        Assert.Equal("h265", r.Codec);
+        Assert.Equal(8_000_000L, r.BitRate);
+        Assert.Equal("1080x2400/420", r.NewDisplay);
+        Assert.Equal(40, r.VideoBufferMs);
+        var words = ServerArgs.ShellWords(r, 0xABCDEF01);
+        Assert.Seq(["CLASSPATH=/data/local/tmp/kitephone-abcdef01.jar", "app_process", "/", "com.genymobile.scrcpy.Server", "5.0.1",
+            "scid=abcdef01", "log_level=info", "audio=false"], words.Take(8));
+        Assert.True(words.Contains("tunnel_forward=true") && words.Contains("video_codec=h265") &&
+                    words.Contains("new_display=1080x2400/420") && words.Contains("video_bit_rate=8000000"));
+        Assert.Equal("scrcpy_abcdef01", ServerArgs.SocketName(0xABCDEF01));
+        Assert.Throws<ArgumentException>(() => ServerArgs.ServerOptions(r with { NewDisplay = "1x1;reboot" }, 1));
+        // the flex display: both sides scaled to 1920 at most, even
+        Assert.Equal((960, 1920), ServerArgs.DisplayPixels(1000, 2000));
+        Assert.Equal((800, 600), ServerArgs.DisplayPixels(801, 601));
+        Assert.Null(ServerArgs.DisplayPixels(0, 10));
+    }
+
+    public static void WindowsKeysAsAndroidKeys()
+    {
+        Assert.Equal(29u, KeyCodes.Android(0x41));                  // A
+        Assert.Equal(16u, KeyCodes.Android(0x39));                  // 9
+        Assert.Equal(66u, KeyCodes.Android(KeyCodes.VK_RETURN));
+        Assert.Equal(160u, KeyCodes.Android(KeyCodes.VK_RETURN, extended: true));
+        Assert.Equal(67u, KeyCodes.Android(KeyCodes.VK_BACK));
+        Assert.Equal(112u, KeyCodes.Android(KeyCodes.VK_DELETE));
+        Assert.Equal(19u, KeyCodes.Android(KeyCodes.VK_UP));
+        Assert.Equal(142u, KeyCodes.Android(KeyCodes.VK_F12));
+        Assert.Equal(60u, KeyCodes.Android(KeyCodes.VK_SHIFT, scan: 0x36));
+        Assert.Equal(114u, KeyCodes.Android(KeyCodes.VK_CONTROL, extended: true));
+        Assert.Equal(58u, KeyCodes.Android(KeyCodes.VK_MENU, extended: true));
+        Assert.Equal(74u, KeyCodes.Android(KeyCodes.VK_OEM_1));
+        Assert.Null(KeyCodes.Android(KeyCodes.VK_LWIN));
+        var m = KeyCodes.MetaState(new KeyCodes.Modifiers(true, false, false, true, false, false, true, false));
+        Assert.Equal(AndroidMeta.ShiftOn | AndroidMeta.ShiftLeftOn | AndroidMeta.CtrlOn | AndroidMeta.CtrlRightOn |
+                     AndroidMeta.CapsLockOn, m);
+        Assert.Equal(AndroidMeta.NumLockOn, KeyCodes.MetaState(default, keypad: true));
+    }
+
+    public static void MouseWheelPassesWholeNotches()
+    {
+        var t = new ScrollTuner(new ScrollTuning());
+        Assert.Equal((0f, 1f), t.Input(0, 120, 0));
+        Assert.Equal((0f, -2f), t.Input(0, -240, 10));
+        Assert.Equal((1f, 0f), t.Input(120, 0, 20));
+        Assert.False(t.NeedsTicks);
+    }
+
+    public static void TouchpadLocksOneAxisAndScales()
+    {
+        var t = new ScrollTuner(new ScrollTuning(Speed: 2));
+        Assert.Equal((0f, 0f), t.Input(2, 5, 0));                   // held back until the direction is clear
+        var (h, v) = t.Input(1, 10, 8);                             // 3 + 15 units: vertical, what was held goes too
+        Assert.Equal(0f, h);
+        Assert.True(Math.Abs(v - 15 * 2 / 120f) < 1e-6);
+        (h, v) = t.Input(30, 6, 16);                                // sideways now: still vertical only
+        Assert.Equal(0f, h);
+        Assert.True(Math.Abs(v - 6 * 2 / 120f) < 1e-6);
+        Assert.True(t.NeedsTicks);
+        // after a pause a new gesture chooses again
+        t.Tick(200);
+        t.Input(20, 0, 400);
+        (h, v) = t.Input(20, 1, 408);
+        Assert.True(h > 0 && v == 0);
+    }
+
+    public static void QuickFlickGlidesSlowFingersDoNot()
+    {
+        var t = new ScrollTuner(new ScrollTuning());
+        // 60 units every 8 ms: 62.5 notches a second
+        for (int i = 0; i < 8; i++)
+            t.Input(0, 60, i * 8);
+        Assert.Equal((0f, 0f), t.Tick(56 + 30));                  // not lifted yet
+        t.Tick(56 + ScrollTuner.LiftMs);
+        Assert.True(t.Gliding);
+        double total = 0;
+        var at = 56 + ScrollTuner.LiftMs;
+        while (t.Gliding && at < 5000)
+        {
+            at += 16;
+            total += t.Tick(at).V;
+        }
+        Assert.True(total > 1 && total < 20, $"glide moved {total}");
+        Assert.True(at - 56 <= ScrollTuner.GlideMostMs + 100);
+        // slow fingers: no glide
+        t = new ScrollTuner(new ScrollTuning());
+        for (int i = 0; i < 8; i++)
+            t.Input(0, 6, i * 30);
+        t.Tick(7 * 30 + ScrollTuner.LiftMs);
+        Assert.False(t.Gliding);
+        // a click stops a glide
+        t = new ScrollTuner(new ScrollTuning());
+        for (int i = 0; i < 8; i++)
+            t.Input(0, 60, i * 8);
+        t.Tick(56 + ScrollTuner.LiftMs);
+        t.StopGlide();
+        Assert.Equal((0f, 0f), t.Tick(56 + ScrollTuner.LiftMs + 16));
+    }
+
+    public static void ScrollTuningFile()
+    {
+        var t = ScrollTuning.Parse("# mine\nspeed = 2.5\nglide=0.3\nglide_from=abc\nglide_time=5\nunknown=1\n");
+        Assert.Equal(2.5, t.Speed);
+        Assert.Equal(0.3, t.Glide);
+        Assert.Equal(15.0, t.GlideFrom);
+        Assert.Equal(250.0, t.GlideTimeMs);
+        Assert.Equal(new ScrollTuning(), ScrollTuning.Parse(null));
+    }
+
+    public static void OwnPictureStreamsInsteadOfScrcpy()
+    {
+        var r = new Rig();
+        r.Rt.Own = true;
+        r.Rt.Hevc = false;
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev("AQ1")]);
+        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp")], "scrcpy");
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(1, r.Rt.Streams.Count);
+        var req = r.Rt.Streams[0].Request;
+        Assert.Equal("com.whatsapp", req.Package);
+        Assert.Equal("AQ1", req.Serial);
+        Assert.Equal("h264", req.Codec);                            // no H.265 decoder here
+        Assert.Equal(0, r.Rt.Running("--start-app=+com.whatsapp").Count(c => c is not FakeStream));  // no scrcpy.exe window
+        Assert.Equal(1, r.Rt.Running("--no-video").Count());       // the sound stays on scrcpy.exe
+        var f = r.Frames.Frames[0];
+        Assert.NotNull(f.Attached);
+        Assert.Equal(IntPtr.Zero, f.Adopted);
+        r.Rt.Fire(0.1);
+        Assert.Equal(IntPtr.Zero, f.Adopted);                       // nothing looked for
+        // the window closes: the stream ends
+        f.UserCloses();
+        Assert.True(r.Rt.Children.OfType<FakeStream>().Single().Stopped);
+    }
+}

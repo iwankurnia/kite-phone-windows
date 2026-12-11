@@ -31,6 +31,10 @@
     <Compile Include="../../../src/KitePhone/Contracts.cs" />
     <Compile Include="../../../src/KitePhone/Core/**/*.cs" />
     <Compile Include="../../../src/KitePhone/Win/**/*.cs" />
+    <Compile Include="../../../src/KitePhone/Stream/**/*.cs" />
+    <Compile Include="../../../src/KitePhone/Keys/**/*.cs" />
+    <Compile Include="../../../src/KitePhone/Agent/Places.cs" />
+    <Compile Include="../../../src/KitePhone/Agent/Processes.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 

@@ -57,10 +57,12 @@ public sealed partial class AppFrame : IAppFrame
     readonly StackPanel splash;
     readonly FrameworkElement ring;
     readonly TextBlock titleText;
-    readonly Button back, fit, full, min, max, close;
+    readonly Button back, keys, fit, full, min, max, close;
     readonly Popup reveal;
     readonly DispatcherTimer splashTimer, revealTimer;
     PictureHost? host;
+    StreamPicture? own;
+    FrameKeys? ownKeys;
     IntPtr hwnd;
     bool fitIsPhone, fullScreen, closing, closed, programmatic;
     WINDOWPLACEMENT saved;
@@ -74,9 +76,12 @@ public sealed partial class AppFrame : IAppFrame
     public event Action? ClosedByUser;
 
     internal IntPtr Handle => hwnd;
-    internal bool HasPicture => host?.Child is { } c && c != IntPtr.Zero;
+    internal bool HasPicture => own is not null || host?.Child is { } c && c != IntPtr.Zero;
+    /// <summary>Our own stream's picture, when the frame shows one (not scrcpy's window).</summary>
+    internal StreamPicture? Own => own;
+    internal FrameKeys? Keys => ownKeys;
     /// <summary>The adopted scrcpy window (for checks), or zero.</summary>
-    internal IntPtr Picture => host?.Child ?? IntPtr.Zero;
+    internal IntPtr Picture => own?.Handle ?? host?.Child ?? IntPtr.Zero;
     internal Window Window => win;
 
     internal AppFrame(AppFrameRequest request)
@@ -122,13 +127,15 @@ public sealed partial class AppFrame : IAppFrame
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
+        keys = Caption("\uE765", "Mapped keys", () => ownKeys?.ShowMenu(keys!));
+        keys.Visibility = Visibility.Collapsed;            // with our own picture only
         fit = Caption("", "", () => FitPressed?.Invoke());
         full = Caption("\uE740", "Full screen", EnterFullScreen);
         min = Caption("\uE921", "Minimise", () => win.WindowState = WindowState.Minimized);
         max = Caption("\uE922", "Maximise", ToggleMaximise);
         close = Caption("\uE8BB", "Close", CloseByUser);
         close.Uid = "close";
-        var parts = new UIElement[] { back, appIcon, titleText, fit, full, min, max, close };
+        var parts = new UIElement[] { back, appIcon, titleText, keys, fit, full, min, max, close };
         for (int i = 0; i < parts.Length; i++)
         {
             titleBar.ColumnDefinitions.Add(new ColumnDefinition
@@ -257,6 +264,7 @@ public sealed partial class AppFrame : IAppFrame
         win.Activated += (_, _) => OnActive(true);
         win.Deactivated += (_, _) => OnActive(false);
         win.StateChanged += (_, _) => OnState();
+        win.LocationChanged += (_, _) => ownKeys?.PlaceEditor();
         win.DpiChanged += (_, _) => OnState();
         win.Closing += (_, e) =>
         {
@@ -357,12 +365,55 @@ public sealed partial class AppFrame : IAppFrame
             if (closed || host is null || !host.Adopt(scrcpyWindow))
                 return;
             if (win.IsActive)
-                host.FocusChild();
+                FocusPicture();
         }
         if (host.Container != IntPtr.Zero)
             Take();
         else
             host.Loaded += (_, _) => Take();
+    }
+
+    public void Attach(KitePhone.Stream.IPhoneStream stream)
+    {
+        if (closed)
+            return;
+        ownKeys?.Close();
+        own?.Close();
+        if (own is not null)
+            picture.Children.Remove(own);
+        own = new StreamPicture(stream);
+        ownKeys = new FrameKeys(own, win);
+        ownKeys.ActiveChanged += ShowKeys;
+        keys.Visibility = Visibility.Visible;
+        ShowKeys(ownKeys.Active);
+        own.SizeChanged += (_, _) => ownKeys?.PlaceEditor();
+        own.FirstPicture += () =>
+        {
+            splashTimer.Stop();
+            splash.Visibility = Visibility.Collapsed;
+            if (win.IsActive)
+                own?.FocusPicture();
+        };
+        // the picture sits under the splash until its first frame is on the screen
+        picture.Children.Insert(0, own);
+        if (win.IsActive)
+            win.Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusPicture);
+    }
+
+    /// <summary>The keyboard button is lit while mapped keys are on.</summary>
+    void ShowKeys(bool active)
+    {
+        keys.Content = Theme.GlyphText("\uE765", 12);
+        keys.Opacity = active ? 1 : 0.45;
+        keys.ToolTip = active ? "Mapped keys: on" : "Mapped keys: off";
+    }
+
+    void FocusPicture()
+    {
+        if (own is not null)
+            own.FocusPicture();
+        else
+            host?.FocusChild();
     }
 
     public void Activate()
@@ -402,12 +453,12 @@ public sealed partial class AppFrame : IAppFrame
     {
         string key = active ? "TextFillColorPrimaryBrush" : "TextFillColorTertiaryBrush";
         titleText.SetResourceReference(TextBlock.ForegroundProperty, key);
-        foreach (var b in new[] { back, fit, full, min, max, close })
+        foreach (var b in new[] { back, keys, fit, full, min, max, close })
             b.SetResourceReference(Control.ForegroundProperty, key);
         if (active)
         {
             // after WPF has put its own keyboard focus back: the keys go to the phone
-            win.Dispatcher.BeginInvoke(DispatcherPriority.Input, () => host?.FocusChild());
+            win.Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusPicture());
         }
     }
 
@@ -459,6 +510,13 @@ public sealed partial class AppFrame : IAppFrame
     /// scrcpy turns into Android's Back (its default mouse binding).</summary>
     void OnBack()
     {
+        if (own is not null)
+        {
+            own.Back();
+            own.FocusPicture();
+            BackPressed?.Invoke();
+            return;
+        }
         var w = Picture;
         if (w != IntPtr.Zero)
         {
@@ -467,7 +525,7 @@ public sealed partial class AppFrame : IAppFrame
             PostMessage(w, WM_MOUSEMOVE, IntPtr.Zero, at);
             PostMessage(w, WM_RBUTTONDOWN, (IntPtr)MK_RBUTTON, at);
             PostMessage(w, WM_RBUTTONUP, IntPtr.Zero, at);
-            host?.FocusChild();
+            FocusPicture();
         }
         BackPressed?.Invoke();
     }
@@ -476,6 +534,12 @@ public sealed partial class AppFrame : IAppFrame
     /// is not moved: the messages go to scrcpy's window with the middle as the position.</summary>
     internal void ScrollStep(bool up)
     {
+        if (own is not null)
+        {
+            own.ScrollStep(up);
+            ScrollKey?.Invoke(up);
+            return;
+        }
         var w = Picture;
         if (w != IntPtr.Zero)
         {
@@ -520,7 +584,7 @@ public sealed partial class AppFrame : IAppFrame
             win.WindowState = WindowState.Normal;
         var (mon, _, _) = MonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
         SetWindowPos(hwnd, HWND_TOP, mon.Left, mon.Top, mon.Width, mon.Height, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
-        host?.FocusChild();
+        FocusPicture();
     }
 
     void ExitFullScreen()
@@ -538,7 +602,7 @@ public sealed partial class AppFrame : IAppFrame
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         SetWindowPlacement(hwnd, ref saved);
         OnState();
-        host?.FocusChild();
+        FocusPicture();
     }
 
     void ShowReveal()
@@ -560,7 +624,7 @@ public sealed partial class AppFrame : IAppFrame
     {
         var b = which switch
         {
-            "back" => back, "fit" => fit, "full" => full, "min" => min, "max" => max, "close" => close,
+            "back" => back, "keys" => keys, "fit" => fit, "full" => full, "min" => min, "max" => max, "close" => close,
             _ => null,
         };
         if (b is not null && new System.Windows.Automation.Peers.ButtonAutomationPeer(b)
@@ -681,5 +745,7 @@ public sealed partial class AppFrame : IAppFrame
         reveal.IsOpen = false;
         PhoneKeys.Unregister(this);
         host?.Release();
+        ownKeys?.Close();
+        own?.Close();
     }
 }

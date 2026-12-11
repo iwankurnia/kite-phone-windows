@@ -30,7 +30,9 @@ internal sealed class FakeFrame(string appId) : IAppFrame
     public bool? Fit;
     public bool IsOpen => !Closed;
 
+    public KitePhone.Stream.IPhoneStream? Attached;
     public void Adopt(IntPtr scrcpyWindow) => Adopted = scrcpyWindow;
+    public void Attach(KitePhone.Stream.IPhoneStream stream) => Attached = stream;
     public void Activate() => Activated++;
     public void Close() => Closed = true;
     public void SetFit(bool fitIsPhone) => Fit = fitIsPhone;
