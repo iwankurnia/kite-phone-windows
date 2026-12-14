@@ -14,7 +14,9 @@ public sealed partial class PhoneWindow
 {
     PhoneArt art = null!;
     TextBlock phoneName = null!, phoneAndroid = null!, phoneState = null!;
-    Button switchButton = null!, reconnectButton = null!;
+    Button switchButton = null!, reconnectButton = null!, restartButton = null!;
+    const string RestartText = "Restart the phone link";
+    const int RestartBack = 3;      // seconds before the button comes back: the agent finds the phone again
     Border statusPill = null!, ringerPill = null!, nowCard = null!;
     TextBlock wifiIcon = null!, mobileIcon = null!, batteryIcon = null!, batteryText = null!;
     readonly Dictionary<string, ToggleButton> ringButtons = [];
@@ -175,15 +177,25 @@ public sealed partial class PhoneWindow
             top.Children.Add(w);
         }
         var sideScroll = new ScrollViewer { Content = top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        // Restart the phone link, on the front page above Phone settings (owner, 2026-12-15, as KiteOS 2.3.6):
+        // the tray's Restart the connection (adb's server stops and starts, and the phone is looked for again)
+        restartButton = Ui.Button(RestartText, Ui.GRefresh, ButtonKind.Flat, (_, _) => OnRestartLink());
+        restartButton.HorizontalAlignment = HorizontalAlignment.Center;
+        restartButton.Margin = new Thickness(0, 6, 0, 0);
+        restartButton.ToolTip = "When sound, apps or notifications get stuck. The phone's open apps here close, and it "
+                                + "connects again by itself.";
         var settingsButton = Ui.Button("Phone settings", Ui.GSettings, ButtonKind.Flat, (_, _) => OpenSettings(true));
         settingsButton.HorizontalAlignment = HorizontalAlignment.Center;
-        settingsButton.Margin = new Thickness(0, 6, 0, 14);
+        settingsButton.Margin = new Thickness(0, 2, 0, 14);
+        var foot = new StackPanel();
+        foot.Children.Add(restartButton);
+        foot.Children.Add(settingsButton);
         var side = new Grid { Width = Ui.Px(300) };
         side.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         side.Children.Add(sideScroll);
-        Grid.SetRow(settingsButton, 1);
-        side.Children.Add(settingsButton);
+        Grid.SetRow(foot, 1);
+        side.Children.Add(foot);
 
         // the right side: the apps, the photos, the files, the app manager (the tabs), on a layer as Windows
         // 11 apps lay their content over Mica
@@ -424,6 +436,21 @@ public sealed partial class PhoneWindow
         Call(() => agent.Reconnect(ph.Id));
         // the agent says Changed when it connects, or a Message when it cannot
         After(TimeSpan.FromSeconds(ReconnectRefresh), Refresh);
+    }
+
+    /// <summary>KiteOS on_restart_link: the connection restarts in the background; the agent says Changed
+    /// when the phone is back, or a Message when it cannot be restarted.</summary>
+    void OnRestartLink()
+    {
+        restartButton.IsEnabled = false;
+        Ui.SetButtonText(restartButton, "Restarting the phone link...");
+        Call(agent.RestartConnection);
+        After(TimeSpan.FromSeconds(RestartBack), () =>
+        {
+            Ui.SetButtonText(restartButton, RestartText);
+            restartButton.IsEnabled = true;
+            Refresh();
+        });
     }
 
     /// <summary>KiteOS on_switch_phone: the paired phones (the one in use ticked) and Add a phone.</summary>
