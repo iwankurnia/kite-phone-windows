@@ -240,6 +240,29 @@ public static class PhoneTests
         Assert.True(LibraryText.Protected("/sdcard") && LibraryText.Protected("/sdcard/Android") && !LibraryText.Protected("/sdcard/DCIM"));
     }
 
+    public static void MemoryCardsFromThePhonesVolumes()
+    {
+        // KiteOS test_memory_cards_from_the_phones_volumes (owner, 2026-12-15: the Files tab shows the microSD card
+        // too): Android's mounted public volumes, an SD/MMC card by block major 179
+        const string Out = "private mounted null\npublic:179,2 mounted 6AB8-DE0D\nemulated;0 mounted null\n" +
+                           "public:8,1 mounted 1234-ABCD\r\npublic:179,9 unmounted 9999-0000\npublic:8,3 mounted ../x\n" +
+                           "public:8,4 mounted null\npublic:8,5 mounted 5555-EEEE\n";
+        Assert.Seq([new PhoneVolume("/storage/6AB8-DE0D", "SD card", true), new PhoneVolume("/storage/1234-ABCD", "USB drive", false),
+                new PhoneVolume("/storage/5555-EEEE", "USB drive 2", false)], LibraryText.ParseVolumes(Out));
+        Assert.Equal(0, LibraryText.ParseVolumes("").Count);
+        Assert.Equal(0, LibraryText.ParseVolumes(null).Count);
+        Assert.Seq(["SD card", "SD card 2"],
+            LibraryText.ParseVolumes("public:179,1 mounted AAAA-1111\npublic:179,3 mounted BBBB-2222\n").Select(v => v.Name));
+        // a card's root and its Android folder are never deleted; what is in it may be
+        foreach (var kept in new[] { "/storage/6AB8-DE0D", "/storage/6AB8-DE0D/Android", "/storage/6AB8-DE0D/", "/storage/emulated/0",
+                     "/storage/emulated/0/Android", "/storage/emulated", "/storage", "/sdcard", "/sdcard/Android" })
+            Assert.True(LibraryText.Protected(kept), kept);
+        foreach (var free in new[] { "/storage/6AB8-DE0D/DCIM", "/storage/6AB8-DE0D/Android/data", "/sdcard/DCIM", "/storage/emulated/0/DCIM" })
+            Assert.False(LibraryText.Protected(free), free);
+        // the cards' folders are where Files may go
+        Assert.True(LibraryText.PhonePathOk("/storage/6AB8-DE0D") && LibraryText.PhonePathOk("/storage/6AB8-DE0D/DCIM/a.jpg"));
+    }
+
     public static void ListingFoldersFirst()
     {
         var got = LibraryText.ParseListing("regular file/12/2/b.txt\ndirectory/4096/1/DCIM\nsymbolic link/9/1/x\nnonsense\ndirectory/0/0/.\n", "/sdcard/");

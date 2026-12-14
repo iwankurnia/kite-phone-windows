@@ -106,11 +106,19 @@ KitePhone help                    # every command
 - **Photos** (the tab at the top of the Phone app): the phone's photos and videos, newest first. Double-click
   opens one here; drag one, or a selection, into File Explorer to copy it there; **Save to Pictures** puts the
   selection in Pictures › Phone. Drop files on the page (or **Send to phone**) to put them in the phone's
-  Download folder.
+  Download folder. A copy of several files shows a bar at the foot of the page ("Copying from the phone: 3 of
+  12"), counting the files as each one ends.
 - **Files** (the next tab): the phone's storage, folder by folder (**Hidden files** shows the rest). Double-click
   a folder to open it and a file to open it here; drag one into File Explorer to copy it there; drop files or
   folders on the page (or **Send here**) to put them in the folder shown. Each one's menu saves it to
-  Downloads, renames or deletes it; deleting is for good, the phone has no bin for it.
+  Downloads, renames or deletes it; deleting is for good, the phone has no bin for it. A copy of several files
+  shows the same bar at the foot of the page.
+- **A memory card or USB drive in the phone** shows in Files too. The line under the **Files** title starts with
+  a button naming the storage shown (**Phone**, **SD card** or **USB drive**); choose it to switch between
+  **Phone storage** and each card or drive, and the folder you are in follows it (› DCIM › Camera). Up stops at
+  the top of each storage. The cards are looked for when the tab opens and when you read the phone again (the
+  round arrow), never in the background; if the card you were in is taken out, Files goes back to the phone's
+  storage. A card's top folder and its Android folder cannot be deleted.
 - **Manage** (the next tab): every app on the phone with its version and size, **User** (the apps you
   installed), **System** (the phone's own) or **All**, by name or size. Open, Stop, Save APK and Uninstall are
   on each app's menu (right-click or the ... button); drag an app into File Explorer to save its APK there.

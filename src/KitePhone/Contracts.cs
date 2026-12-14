@@ -68,6 +68,8 @@ public interface ILibrary
     /// <summary>JPEG thumbnail paths in the cache, keyed by item key ("i&lt;id&gt;" / "v&lt;id&gt;").</summary>
     Task<IReadOnlyDictionary<string, string>> ThumbsAsync(string phoneId, IReadOnlyList<MediaItem> items, CancellationToken ct = default);
     Task<IReadOnlyList<PhoneFile>> ListAsync(string phoneId, string folder, bool hidden, CancellationToken ct = default);
+    /// <summary>The phone's mounted memory cards and USB drives (none when it cannot say).</summary>
+    Task<IReadOnlyList<PhoneVolume>> VolumesAsync(string phoneId, CancellationToken ct = default);
     Task<IReadOnlyList<PackageInfo>> PackagesAsync(string phoneId, CancellationToken ct = default);
     /// <summary>Copies phone paths into a local folder; returns the local paths. Progress 0..1.</summary>
     Task<IReadOnlyList<string>> PullAsync(string phoneId, IReadOnlyList<string> phonePaths, string localFolder,
@@ -89,6 +91,8 @@ public interface ILibrary
 public sealed record MediaItem(string Key, long Id, string Kind, string Name, string Mime, long Size, long Taken,
     int Width, int Height, long Duration, string Path, string Album);
 public sealed record MediaPage(int Total, int Offset, IReadOnlyList<MediaItem> Items);
+/// <summary>A memory card (Card) or USB drive in the phone: its folder (/storage/&lt;id&gt;) and its name ("SD card").</summary>
+public sealed record PhoneVolume(string Path, string Name, bool Card);
 public sealed record PhoneFile(string Path, string Name, bool IsFolder, long Size, long Modified);
 public sealed record PackageInfo(string Package, string Label, string Version, long Code, bool System,
     bool UpdatedSystem, bool Enabled, bool Launchable, long Installed, long Updated, string Apk,

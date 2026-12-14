@@ -150,6 +150,7 @@ internal sealed class FakeLibrary : ILibrary
         Dir("/sdcard/Download", ("invoice-0042.pdf", false, 182_330), ("kite-phone-companion.apk", false, 2_940_000),
             ("holiday.jpg", false, 3_100_000));
         Dir("/storage", ("emulated", true, 0), ("self", true, 0), ("1A2B-3C4D", true, 0));
+        Dir("/storage/1A2B-3C4D", ("Android", true, 0), ("DCIM", true, 0), ("Music", true, 0), ("song.mp3", false, 5_100_000));
         foreach (var d in new[] { "Alarms", "Android", "Documents", "Movies", "Music", "Pictures" }) tree["/sdcard/" + d] = [];
 
         packages = Enumerable.Range(0, 60).Select(i =>
@@ -181,6 +182,12 @@ internal sealed class FakeLibrary : ILibrary
         if (folder == "/sdcard/DCIM/Camera")
             return media.Select(m => new PhoneFile(m.Path, m.Name, false, m.Size, m.Taken / 1000)).ToList();
         return tree.TryGetValue(folder, out var l) ? l.ToList() : [];
+    }
+
+    public async Task<IReadOnlyList<PhoneVolume>> VolumesAsync(string phoneId, CancellationToken ct = default)
+    {
+        await Task.Delay(40, ct);
+        return [new PhoneVolume("/storage/1A2B-3C4D", "SD card", true)];
     }
 
     public async Task<IReadOnlyList<PackageInfo>> PackagesAsync(string phoneId, CancellationToken ct = default)

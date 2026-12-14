@@ -1,11 +1,12 @@
-// KiteOS pages.FilesPage: the phone's storage, folder by folder (hidden files behind a switch). A click
-// chooses (Ctrl or Shift for more, to drag several), a double-click opens, a right-click gives the menu;
+// KiteOS pages.FilesPage: the phone's storage and its memory cards or USB drives, folder by folder (hidden files
+// behind a switch). A click chooses (Ctrl or Shift for more, to drag several), a double-click opens, a right-click gives the menu;
 // dragging into Explorer copies; files and folders dropped on the page go into the folder shown. Its menu saves
 // to Downloads, renames and deletes (on the phone: there is no bin).
 using System.Collections.ObjectModel;
 using System.Windows;
 using KitePhone.Core;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -24,10 +25,18 @@ internal sealed class FilesPage : LibraryPage
 
     string folder = Home;
     IReadOnlyList<PhoneFile> entries = [];
+    /// <summary>The phone's memory cards and USB drives (KiteOS FilesPage.places), asked when the tab opens and on
+    /// its rescan: one adb call, nothing while idle.</summary>
+    IReadOnlyList<PhoneVolume> places = [];
     readonly ObservableCollection<FileEntry> shown = [];
     readonly ListBox list = new() { SelectionMode = SelectionMode.Extended };
     readonly Button up;
-    readonly StackPanel crumbs = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    // the phone's storage or a memory card, and the folder in it, on a line of their own under the title (owner,
+    // 2026-12-15: "make the phone/sdcard > .... path below the Files"): the button names the storage and chooses
+    // another when the phone has a card or a drive in
+    readonly Button place;
+    readonly TextBlock where = Ui.Text("", TextKind.Muted);
+    string whereText = "";
     readonly CheckBox hidden = Ui.Switch("Hidden files");
     // a press on a chosen row: "only this one" waits for the release, a drag of the choice may follow
     FileEntry? pressed;
@@ -40,8 +49,21 @@ internal sealed class FilesPage : LibraryPage
         up.Margin = new Thickness(0, 0, 8, 0);
         HeadLeft.Children.Insert(0, up);
         HeadLeft.Children.Remove(Count);
-        crumbs.Margin = new Thickness(12, 2, 0, 0);
-        HeadLeft.Children.Add(crumbs);
+        Head.Margin = new Thickness(Head.Margin.Left, Head.Margin.Top, Head.Margin.Right, 2);
+        place = Ui.Button("Phone", Ui.GPhone, ButtonKind.Flat, (_, _) => PlaceMenu());
+        place.ToolTip = "Phone storage or memory card";
+        Ui.AutomationName(place, "Phone storage or memory card");
+        place.VerticalAlignment = VerticalAlignment.Center;
+        where.VerticalAlignment = VerticalAlignment.Center;
+        where.Margin = new Thickness(6, 0, 0, 0);
+        where.TextTrimming = TextTrimming.CharacterEllipsis;
+        where.SizeChanged += (_, _) => FitWhere();
+        var line = new Grid { Margin = new Thickness(14, 0, 24, 8) };   // the flat button's padding lines its icon up with Up
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        line.Children.Add(place);
+        Grid.SetColumn(where, 1);
+        line.Children.Add(where);
 
         var hiddenRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         var hiddenWords = Ui.Text("Hidden files");
@@ -88,13 +110,13 @@ internal sealed class FilesPage : LibraryPage
         list.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && list.SelectedItem is FileEntry fe) Activate(fe.File);
-            else if (e.Key == Key.Back) Go(ParentFolder(folder));
+            else if (e.Key == Key.Back && up.IsEnabled) Go(ParentFolder(folder));
             else if (e.Key == Key.Delete && list.SelectedItem is FileEntry de) Delete(de.File);
             else if (e.Key == Key.F2 && list.SelectedItem is FileEntry re) Rename(re.File);
             else return;
             e.Handled = true;
         };
-        Build(list);
+        Build(list, under: line);
         Reset();
     }
 
@@ -106,12 +128,23 @@ internal sealed class FilesPage : LibraryPage
         !string.IsNullOrEmpty(path) && !path.Split('/').Contains("..") &&
         Roots.Any(r => path == r || path.StartsWith(r + "/", StringComparison.Ordinal));
 
-    /// <summary>The folder above (Windows: /sdcard's is /storage, where the memory cards are).</summary>
+    /// <summary>The folder above (Up stops at the top of the phone's storage or of a card).</summary>
     static string ParentFolder(string path)
     {
-        if (path.TrimEnd('/') == Home) return "/storage";
         int i = path.TrimEnd('/').LastIndexOf('/');
         return i > 0 ? path[..i] : path;
+    }
+
+    /// <summary>KiteOS FilesPage.place_info: the storage FOLDER is on (its top folder, name and icon), or null.</summary>
+    (string Root, string Name, string Glyph)? PlaceOf(string path)
+    {
+        string norm = path.TrimEnd('/');
+        var all = new List<(string Root, string Name, string Glyph)> { (Home, "Phone", Ui.GPhone) };
+        all.AddRange(places.Select(v => (v.Path, v.Name, v.Card ? Ui.GSdCard : Ui.GUsb)));
+        foreach (var at in all)
+            if (norm == at.Root || norm.StartsWith(at.Root + "/", StringComparison.Ordinal))
+                return at;
+        return null;
     }
 
     // ------------------------------------------------------------ reading
@@ -119,17 +152,58 @@ internal sealed class FilesPage : LibraryPage
     {
         folder = Home;
         entries = [];
+        places = [];
         shown.Clear();
-        crumbs.Children.Clear();
+        ShowWhere();
+        up.IsEnabled = false;
         ShowEmpty(PhoneId is null ? "The phone is not connected. Its files show here when it is." : "");
     }
 
     protected override void Load()
     {
-        if (entries.Count == 0) Go(folder);
+        if (entries.Count > 0) return;
+        _ = ReadPlaces();
+        Go(folder);
     }
 
-    protected override void Rescan() => Go(folder, again: true);
+    protected override async void Rescan()
+    {
+        int gen = Generation;
+        await ReadPlaces();
+        if (gen != Generation) return;
+        // the card it showed was taken out: back to the phone's storage
+        Go(PlaceOf(folder) is null ? Home : folder, again: true);
+    }
+
+    /// <summary>KiteOS FilesPage.read_places: which memory cards and USB drives the phone has.</summary>
+    async Task ReadPlaces()
+    {
+        string? id = PhoneId;
+        if (id is null) return;
+        int gen = Generation;
+        IReadOnlyList<PhoneVolume> got;
+        try { got = await Lib.VolumesAsync(id, Cancel); }
+        catch (Exception) { got = []; }
+        if (gen != Generation) return;
+        places = got;
+        if (entries.Count > 0) ShowWhere();
+    }
+
+    /// <summary>The storage button's menu: Phone storage and each card or drive, the one shown ticked.</summary>
+    void PlaceMenu()
+    {
+        string? root = PlaceOf(folder)?.Root;
+        var menu = new ContextMenu { PlacementTarget = place, Placement = PlacementMode.Bottom };
+        void Add(string name, string path)
+        {
+            var item = new MenuItem { Header = name, IsCheckable = true, IsChecked = root == path };
+            item.Click += (_, _) => { if (root != path) Go(path); else item.IsChecked = true; };
+            menu.Items.Add(item);
+        }
+        Add("Phone storage", Home);
+        foreach (var v in places) Add(v.Name, v.Path);
+        menu.IsOpen = true;
+    }
 
     /// <summary>KiteOS FilesPage.go: show FOLDER; AGAIN: the same folder read again, the list changed only if
     /// what is in it did, the scroll kept.</summary>
@@ -167,45 +241,40 @@ internal sealed class FilesPage : LibraryPage
                      .OrderByDescending(e => e.IsFolder).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase))
             shown.Add(new FileEntry(e, this));
         foreach (var e in shown.Where(e => keep.Contains(e.File.Path))) list.SelectedItems.Add(e);
-        ShowCrumbs();
-        up.IsEnabled = folder.TrimEnd('/') != "/storage";
+        ShowWhere();
+        // Up stops at the top of the phone's storage or of a card
+        up.IsEnabled = PlaceOf(folder) is { } at && folder.TrimEnd('/') != at.Root;
         ShowEmpty(shown.Count > 0 ? "" : "This folder is empty.");
     }
 
-    /// <summary>KiteOS's "Phone/DCIM/Camera" line, each part a button that goes there.</summary>
-    void ShowCrumbs()
+    /// <summary>KiteOS FilesPage.fill's line: the storage's icon and name on the button, then the folder in it as
+    /// "›  DCIM   ›  100IMAGE".</summary>
+    void ShowWhere()
     {
-        crumbs.Children.Clear();
-        bool home = folder == Home || folder.StartsWith(Home + "/", StringComparison.Ordinal);
-        string root = home ? Home : "/storage";
-        var parts = new List<(string Name, string Path)> { (home ? "Phone" : "Storage", root) };
-        string at = root;
-        foreach (var p in folder[root.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries))
+        var at = PlaceOf(folder) ?? (Home, "Phone", Ui.GPhone);
+        Ui.SetButtonText(place, at.Name);
+        Ui.SetButtonGlyph(place, at.Glyph);
+        string inside = folder.TrimEnd('/').Length > at.Root.Length ? folder.TrimEnd('/')[at.Root.Length..] : "";
+        whereText = string.Join("   ", inside.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(p => "›  " + p));
+        FitWhere();
+    }
+
+    /// <summary>A path too long for its room loses its start (KiteOS: the start of a long path goes first).</summary>
+    void FitWhere()
+    {
+        double room = where.ActualWidth;
+        string text = whereText;
+        if (room > 0 && text.Length > 0)
         {
-            at += "/" + p;
-            parts.Add((p, at));
+            double dip = VisualTreeHelper.GetDpi(where).PixelsPerDip;
+            var face = new Typeface(where.FontFamily, where.FontStyle, where.FontWeight, where.FontStretch);
+            double Measure(string t) => new FormattedText(t, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                face, where.FontSize, Brushes.Black, dip).WidthIncludingTrailingWhitespace;
+            for (int cut = 1; Measure(text) > room && cut < whereText.Length; cut++)
+                text = "…" + whereText[cut..];
         }
-        for (int i = 0; i < parts.Count; i++)
-        {
-            if (i > 0)
-            {
-                var sep = Ui.Glyph("", 10, "TextFillColorSecondaryBrush");
-                sep.Margin = new Thickness(2, 1, 2, 0);
-                crumbs.Children.Add(sep);
-            }
-            var (name, path) = parts[i];
-            bool last = i == parts.Count - 1;
-            var b = Ui.Button(name, kind: ButtonKind.Flat, click: (_, _) => Go(path));
-            b.Padding = new Thickness(6, 2, 6, 2);
-            b.MinHeight = 0;
-            b.MaxWidth = 220;
-            b.Foreground = null;
-            b.SetResourceReference(ForegroundProperty, last ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
-            if (b.Content is TextBlock t) t.TextTrimming = TextTrimming.CharacterEllipsis;
-            crumbs.Children.Add(b);
-        }
-        // a deep folder: its first parts give way (KiteOS: the start of a long path goes first)
-        while (crumbs.Children.Count > 7) crumbs.Children.RemoveRange(1, 2);
+        where.Text = text;
+        where.ToolTip = whereText.Length > 0 ? whereText : null;
     }
 
     // ------------------------------------------------------------ choosing and dragging
@@ -262,19 +331,21 @@ internal sealed class FilesPage : LibraryPage
         if (id is null || chosen.Count == 0) return;
         DragOut(async () =>
         {
-            var progress = BeginWork("Copying from the phone");
+            // several: the bar at the foot counts them; one: the strip under the head
+            bool many = chosen.Count > 1;
+            var step = CopyProgress("Copying from the phone", chosen.Count);
+            var progress = many ? null : BeginWork("Copying from the phone");
             var got = new List<string>();
             try
             {
-                for (int i = 0; i < chosen.Count; i++)
+                foreach (var e in chosen)
                 {
-                    int at = i;
-                    var one = new Progress<double>(p => ((IProgress<double>)progress).Report((at + p) / chosen.Count));
-                    try { got.AddRange(await LocalCopy(id, chosen[i], one)); }
+                    try { got.AddRange(await LocalCopy(id, e, progress)); }
                     catch (Exception) { }
+                    step();                     // a copy that fails counts as ended too
                 }
             }
-            finally { EndWork(); }
+            finally { if (!many) EndWork(); }
             return got;
         }, "It could not be copied from the phone.");
     }
@@ -381,20 +452,22 @@ internal sealed class FilesPage : LibraryPage
         if (id is null || paths.Length == 0) return;
         Note(paths.Length > 1 ? $"Sending {paths.Length} to the phone..."
             : $"Sending {Path.GetFileName(paths[0].TrimEnd('\\', '/'))} to the phone...");
-        var progress = BeginWork("Sending to the phone");
+        // several: the bar at the foot counts them; one: the strip under the head
+        bool many = paths.Length > 1;
+        var step = CopyProgress("Sending to the phone", paths.Length);
+        var progress = many ? null : BeginWork("Sending to the phone");
         int n = 0, gen = Generation;
         try
         {
-            for (int i = 0; i < paths.Length; i++)
+            foreach (var p in paths)
             {
-                int at = i;
-                var one = new Progress<double>(p => ((IProgress<double>)progress).Report((at + p) / paths.Length));
-                try { await Lib.PushAsync(id, [paths[i]], to, one, Cancel); n++; }
+                try { await Lib.PushAsync(id, [p], to, progress, Cancel); n++; }
                 catch (Exception) { }
+                step();
                 if (gen != Generation) return;
             }
         }
-        finally { EndWork(); }
+        finally { if (!many) EndWork(); }
         string name = to.TrimEnd('/');
         name = name[(name.LastIndexOf('/') + 1)..];
         if (n == paths.Length) Note($"Sent to {(string.IsNullOrEmpty(name) ? "the phone" : name)} on the phone.");

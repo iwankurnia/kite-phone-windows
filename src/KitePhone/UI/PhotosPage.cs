@@ -420,15 +420,27 @@ internal sealed class PhotosPage : LibraryPage
         if (id is null || chosen.Count == 0) return;
         string folder = KnownFolders.PicturesPhone();
         saveButton.IsEnabled = false;
-        var progress = BeginWork("Saving to Pictures > Phone");
-        int n;
-        try
+        // several: the bar at the foot counts them; one: the strip under the head
+        bool many = chosen.Count > 1, made;
+        try { Directory.CreateDirectory(folder); made = true; }
+        catch (Exception) { made = false; }
+        int n = 0, gen = Generation;
+        if (made)
         {
-            Directory.CreateDirectory(folder);
-            n = (await Lib.PullAsync(id, chosen.Select(i => i.Path).ToList(), folder, progress, Cancel)).Count;
+            var step = CopyProgress("Copying from the phone", chosen.Count);
+            var progress = many ? null : BeginWork("Saving to Pictures > Phone");
+            try
+            {
+                foreach (var it in chosen)
+                {
+                    try { n += (await Lib.PullAsync(id, [it.Path], folder, progress, Cancel)).Count; }
+                    catch (Exception) { }
+                    step();
+                    if (gen != Generation) break;
+                }
+            }
+            finally { if (!many) EndWork(); }
         }
-        catch (Exception) { n = 0; }
-        finally { EndWork(); }
         UpdateSave();
         if (n == chosen.Count)
             Note(n > 1 ? $"Saved {n} to Pictures > Phone." : "Saved to Pictures > Phone.");
@@ -463,25 +475,29 @@ internal sealed class PhotosPage : LibraryPage
         if (id is null || chosen.Count == 0) return;
         DragOut(async () =>
         {
-            var progress = BeginWork("Copying from the phone");
+            // several: the bar at the foot counts them; one: the strip under the head
+            bool many = chosen.Count > 1;
+            var step = CopyProgress("Copying from the phone", chosen.Count);
+            var progress = many ? null : BeginWork("Copying from the phone");
             var got = new List<string>();
             try
             {
-                for (int i = 0; i < chosen.Count; i++)
+                foreach (var it in chosen)
                 {
-                    var it = chosen[i];
-                    string folder = CacheFolder(false, "files", id, it.Id.ToString());
-                    // already in the cache (opened or dragged before)
-                    var have = Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
-                    if (have.Length == 1 && new FileInfo(have[0]).Length == it.Size) { got.Add(have[0]); continue; }
-                    Directory.CreateDirectory(folder);
-                    int at = i;
-                    var one = new Progress<double>(p => ((IProgress<double>)progress).Report((at + p) / chosen.Count));
-                    try { got.AddRange(await Lib.PullAsync(id, [it.Path], folder, one, Cancel)); }
+                    try
+                    {
+                        string folder = CacheFolder(false, "files", id, it.Id.ToString());
+                        // already in the cache (opened or dragged before)
+                        var have = Directory.Exists(folder) ? Directory.GetFiles(folder) : [];
+                        if (have.Length == 1 && new FileInfo(have[0]).Length == it.Size) { got.Add(have[0]); continue; }
+                        Directory.CreateDirectory(folder);
+                        got.AddRange(await Lib.PullAsync(id, [it.Path], folder, progress, Cancel));
+                    }
                     catch (Exception) { }
+                    finally { step(); }         // a copy that fails counts as ended too
                 }
             }
-            finally { EndWork(); }
+            finally { if (!many) EndWork(); }
             if (got.Count < chosen.Count && got.Count > 0)
                 Note($"{chosen.Count - got.Count} could not be copied from the phone.", "error");
             return got;
@@ -512,20 +528,22 @@ internal sealed class PhotosPage : LibraryPage
             return;
         }
         Note(files.Count > 1 ? $"Sending {files.Count} to the phone..." : $"Sending {Path.GetFileName(files[0])} to the phone...");
-        var progress = BeginWork("Sending to the phone");
+        // several: the bar at the foot counts them; one: the strip under the head
+        bool many = files.Count > 1;
+        var step = CopyProgress("Sending to the phone", files.Count);
+        var progress = many ? null : BeginWork("Sending to the phone");
         int n = 0, gen = Generation;
         try
         {
-            for (int i = 0; i < files.Count; i++)
+            foreach (var f in files)
             {
-                int at = i;
-                var one = new Progress<double>(p => ((IProgress<double>)progress).Report((at + p) / files.Count));
-                try { await Lib.PushAsync(id, [files[i]], "/sdcard/Download", one, Cancel); n++; }
+                try { await Lib.PushAsync(id, [f], "/sdcard/Download", progress, Cancel); n++; }
                 catch (Exception) { }
+                step();
                 if (gen != Generation) return;
             }
         }
-        finally { EndWork(); }
+        finally { if (!many) EndWork(); }
         if (n == files.Count)
         {
             Note("Sent to the phone's Download folder.");

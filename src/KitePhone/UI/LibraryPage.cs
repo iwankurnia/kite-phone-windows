@@ -46,6 +46,13 @@ internal abstract class LibraryPage : UserControl
     readonly ProgressBar progressBar = new() { Height = 4, Minimum = 0, Maximum = 1, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock progressText = Ui.Text("", TextKind.Caption);
     int works;
+    // copies of several files (owner, 2026-12-15: "when copy many files, please show progress bar"; KiteOS
+    // Page.copy_progress): a bar at the page's foot counting files as each ends; copies at once add up in one bar
+    readonly StackPanel copyRow = new() { Margin = new Thickness(24, 8, 24, 14), Visibility = Visibility.Collapsed };
+    readonly ProgressBar copyBar = new() { Height = 4, Minimum = 0, Maximum = 1 };
+    readonly TextBlock copyText = Ui.Text("", TextKind.Caption);
+    int copyTotal, copyDone, copyRound;
+    string copyVerb = "";
     /// <summary>A drag out of this page is under way (its own drop is ignored).</summary>
     protected bool Dragging { get; private set; }
 
@@ -75,6 +82,9 @@ internal abstract class LibraryPage : UserControl
         progressRow.Children.Add(progressText);
         Grid.SetColumn(progressBar, 1);
         progressRow.Children.Add(progressBar);
+        copyText.Margin = new Thickness(0, 0, 0, 6);
+        copyRow.Children.Add(copyText);
+        copyRow.Children.Add(copyBar);
         Empty.TextAlignment = TextAlignment.Center;
         Empty.HorizontalAlignment = HorizontalAlignment.Center;
         Empty.MaxWidth = 520;
@@ -112,29 +122,36 @@ internal abstract class LibraryPage : UserControl
         if (below != headWrapped && Head.ActualWidth > 0) PlaceHeadRight(below);
     }
 
-    /// <summary>Lays the page out: the head, the progress strip, BAR (a search or filter row, if any), then BODY
-    /// with the empty-state words over it (over the body only, never over the bar).</summary>
-    protected void Build(UIElement body, UIElement? bar = null)
+    /// <summary>Lays the page out: the head, UNDER (a line of its own under the head, if any), the progress strip,
+    /// BAR (a search or filter row, if any), then BODY with the empty-state words over it (over the body only, never
+    /// over the bar), and the bar of a copy of several files at the foot.</summary>
+    protected void Build(UIElement body, UIElement? bar = null, UIElement? under = null)
     {
         HeadRight.Children.Add(Again);
         var g = new Grid();
-        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int i = 0; i < 4; i++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         g.Children.Add(Head);
-        Grid.SetRow(progressRow, 1);
+        if (under is not null)
+        {
+            Grid.SetRow(under, 1);
+            g.Children.Add(under);
+        }
+        Grid.SetRow(progressRow, 2);
         g.Children.Add(progressRow);
         if (bar is not null)
         {
-            Grid.SetRow(bar, 2);
+            Grid.SetRow(bar, 3);
             g.Children.Add(bar);
         }
-        Grid.SetRow(body, 3);
+        Grid.SetRow(body, 4);
         g.Children.Add(body);
         Empty.VerticalAlignment = VerticalAlignment.Top;
-        Grid.SetRow(Empty, 3);
+        Grid.SetRow(Empty, 4);
         g.Children.Add(Empty);
+        Grid.SetRow(copyRow, 5);
+        g.Children.Add(copyRow);
         Content = g;
     }
 
@@ -151,6 +168,9 @@ internal abstract class LibraryPage : UserControl
         cts = new CancellationTokenSource();
         Loading = false;
         Ui.Spin(SpinIcon, false);
+        copyTotal = copyDone = 0;                       // the copies of the phone before are dropped
+        copyRound++;
+        ShowCopy();
         Reset();
         if (Shown && key is not null) Load();
     }
@@ -200,6 +220,37 @@ internal abstract class LibraryPage : UserControl
             progressRow.Visibility = Visibility.Collapsed;
             progressBar.IsIndeterminate = false;            // no animation while hidden
         }
+    }
+
+    /// <summary>KiteOS Page.copy_progress: for a copy of N files (two or more) the bar at the foot shows; the step
+    /// returned is called on the UI thread as each file ends, copied or not (one file: no bar, the banner says it).
+    /// VERB: "Copying from the phone" or "Sending to the phone".</summary>
+    protected Action CopyProgress(string verb, int n)
+    {
+        if (n < 2) return () => { };
+        copyTotal += n;
+        copyVerb = verb;
+        int round = copyRound;
+        ShowCopy();
+        return () =>
+        {
+            if (round != copyRound) return;             // a copy for a phone no longer shown
+            copyDone++;
+            if (copyDone >= copyTotal) copyTotal = copyDone = 0;
+            ShowCopy();
+        };
+    }
+
+    void ShowCopy()
+    {
+        if (copyTotal == 0)
+        {
+            copyRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+        copyBar.Value = copyDone / (double)copyTotal;
+        copyText.Text = $"{copyVerb}: {copyDone} of {copyTotal}";
+        copyRow.Visibility = Visibility.Visible;
     }
 
     /// <summary>Drags files out (KiteOS DragOut): COPY starts now; the drop waits for it.</summary>

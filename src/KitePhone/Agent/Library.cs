@@ -13,10 +13,14 @@ internal static partial class LibraryText
     public const string PhoneDownloads = "/sdcard/Download";
     /// <summary>Where Files may go on the phone: its shared storage and memory cards.</summary>
     public static readonly string[] PhoneRoots = ["/sdcard", "/storage"];
+    /// <summary>Memory cards and USB drives (owner, 2026-12-15: the Files tab shows the microSD card too): Android's
+    /// public volumes, mounted at /storage/&lt;id&gt;; block major 179 is an SD/MMC card, anything else a USB drive.</summary>
+    public const string CardMajor = "179";
     public const double PullTimeout = 30 * 60;      // a long video over Wi-Fi
     public const double InstallTimeout = 10 * 60;
 
     [GeneratedRegex("[\\\\/:*?\"<>|\\x00-\\x1f]")] private static partial Regex Unsafe();
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9-]*$")] private static partial Regex VolumeId();
 
     static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,8 +70,41 @@ internal static partial class LibraryText
         return PhoneRoots.Any(r => norm == r || norm.StartsWith(r + "/", StringComparison.Ordinal));
     }
 
-    /// <summary>Paths that are never deleted (the roots and Android's own folder).</summary>
-    public static bool Protected(string path) => PhoneRoots.Contains(Norm(path)) || Norm(path) == "/sdcard/Android";
+    static readonly string[] KeptFolders = ["/sdcard", "/storage", "/sdcard/Android", "/storage/emulated", "/storage/emulated/0",
+        "/storage/emulated/0/Android"];
+
+    /// <summary>KiteOS library.kept_path: a folder Files never deletes or renames: a storage root (the phone's, a
+    /// memory card's) or its Android folder.</summary>
+    public static bool Protected(string path)
+    {
+        var norm = Norm(path);
+        if (KeptFolders.Contains(norm))
+            return true;
+        var parts = norm.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length is 2 or 3 && parts[0] == "storage" && (parts.Length == 2 || parts[2] == "Android");
+    }
+
+    /// <summary>KiteOS library.parse_volumes: `sm list-volumes public` lines ("public:179,2 mounted 6AB8-DE0D") -&gt;
+    /// each mounted memory card or USB drive, in order; a second of a kind is numbered ("SD card 2").</summary>
+    public static List<PhoneVolume> ParseVolumes(string? text)
+    {
+        var output = new List<PhoneVolume>();
+        int cards = 0, drives = 0;
+        foreach (var raw in (text ?? "").Split('\n'))
+        {
+            var parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3 || !parts[0].StartsWith("public:", StringComparison.Ordinal) || parts[1] != "mounted")
+                continue;
+            var id = parts[2];
+            if (id == "null" || !VolumeId().IsMatch(id))
+                continue;
+            var card = parts[0]["public:".Length..].Split(',')[0] == CardMajor;
+            var n = card ? ++cards : ++drives;
+            var kind = card ? "SD card" : "USB drive";
+            output.Add(new PhoneVolume("/storage/" + id, n == 1 ? kind : $"{kind} {n}", card));
+        }
+        return output;
+    }
 
     public static string Parent(string path)
     {
@@ -194,6 +231,14 @@ internal sealed class PhoneLibrary(PhoneAgent agent) : ILibrary
             throw Failed("That folder could not be read.");
         var files = LibraryText.ParseListing(r.Out, folder);
         return hidden ? files : files.Where(f => !f.Name.StartsWith('.')).ToList();
+    }
+
+    // KiteOS Library.volumes: asked when the Files tab opens and on its rescan, never polled
+    public async Task<IReadOnlyList<PhoneVolume>> VolumesAsync(string phoneId, CancellationToken ct = default)
+    {
+        var serial = agent.LibrarySerial(phoneId);
+        var r = await Task.Run(() => Adb.Shell(serial, 15, "sm", "list-volumes", "public"), ct);
+        return r.Ok ? LibraryText.ParseVolumes(r.Out) : [];
     }
 
     /// <summary>Copies phone files or folders into LOCALFOLDER (a new name when one is taken). Returns the paths made;
