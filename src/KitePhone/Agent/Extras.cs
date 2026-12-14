@@ -1,8 +1,9 @@
 // What the phone shares beyond its apps' windows (KiteOS kitephone/extras.py, PhoneExtras): its notifications as
 // Windows toasts (INotifier), the clipboard both ways (IClipboardHost), and ring/vibrate/silent.
 // Battery: all of it waits for events. While the phone is connected there is one idle `adb exec-out` for the
-// companion's events and one idle `adb shell` with the clipboard bridge (with "clipboard" on); Windows' clipboard
-// listener replaces wl-paste --watch. Nothing runs while no phone is connected.
+// companion's events, one idle `adb shell` with the clipboard bridge (with "clipboard" on) and one with ScreenBridge
+// (managed sleep, while the companion's service is on); Windows' clipboard listener replaces wl-paste --watch.
+// Nothing runs while no phone is connected.
 using System.Security.Cryptography;
 using KitePhone.Core;
 
@@ -23,6 +24,10 @@ public sealed partial class PhoneAgent
     string? _clipLast;
     string? _clipPendingText;
     long _clipPending;
+    /// <summary>Managed sleep: the ScreenBridge per connected phone, and the phones it has dark now.</summary>
+    readonly Dictionary<string, Kept> _screens = [];
+    readonly HashSet<string> _dark = [];
+    internal const double ScreenEndGrace = 1.5;
     readonly Dictionary<string, string> _ringerKnown = [];
     readonly Dictionary<string, (int Level, int Max)> _volumeKnown = [];
 
@@ -41,6 +46,8 @@ public sealed partial class PhoneAgent
         EventsOn(phoneId, serial);
         if (_settings.Clipboard)
             ClipOn(phoneId, serial);
+        if (_linked.ContainsKey(phoneId))
+            ScreenOn(phoneId, serial);      // linked already (the connection moved); else Link starts it
     }
 
     void ExtrasMoved(string phoneId, string serial)
@@ -49,6 +56,8 @@ public sealed partial class PhoneAgent
             EventsOff(phoneId);
         if (_clips.TryGetValue(phoneId, out var c) && c.Serial != serial)
             ClipOff(phoneId);
+        if (_screens.TryGetValue(phoneId, out var s) && s.Serial != serial)
+            ScreenOff(phoneId, letGo: false);      // the new connection's bridge takes over (ExtrasOn)
     }
 
     void ExtrasOff(string phoneId)
@@ -58,6 +67,7 @@ public sealed partial class PhoneAgent
         _volumeKnown.Remove(phoneId);
         EventsOff(phoneId);
         ClipOff(phoneId);
+        ScreenOff(phoneId);
     }
 
     /// <summary>KiteOS extras_setting: a setting changed: at once, for the phones connected now.</summary>
@@ -392,6 +402,106 @@ public sealed partial class PhoneAgent
                 Rt.Background(() => proc.Write(line));
             }
             return false;
+        });
+    }
+
+    // ------------------------------------------------------------------ managed sleep
+    /// <summary>Managed sleep (owner, 2026-12-14): while the phone is connected it never really sleeps; ScreenBridge,
+    /// one idle `adb shell` per phone, turns every sleep Android would take (its screen timeout, the power button)
+    /// into a locked phone with its panel off that stays awake, so the windows here keep working. To the owner it is
+    /// the phone's usual screen timeout. The phone goes dark as soon as the bridge is up.</summary>
+    void ScreenOn(string phoneId, string serial)
+    {
+        if (_screens.ContainsKey(phoneId))
+            return;
+        Kept? entry = null;
+        try
+        {
+            var proc = Rt.Spawn(new ChildSpec(Adb.Path, ["-s", serial, "shell", "-T", Companion.ScreenCommand], Adb.Env)
+                    { Stdin = true, MergeErrors = false },
+                line =>
+                {
+                    if (entry is not null && _screens.GetValueOrDefault(phoneId) == entry)
+                        OnScreenLine(phoneId, entry, line);
+                },
+                _ => OnScreenEnd(phoneId, entry));
+            entry = new Kept(proc, serial, Rt.Now);
+            _screens[phoneId] = entry;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        {
+            AgentLog.Write("screen: " + e.Message);
+        }
+    }
+
+    /// <summary>The phone is let go: a dark phone sleeps for real (the bridge does it on END), then the bridge goes.
+    /// LET_GO false: only the bridge goes (the connection moved; the next one's bridge carries on).</summary>
+    void ScreenOff(string phoneId, bool letGo = true)
+    {
+        if (letGo)
+            _dark.Remove(phoneId);
+        if (!_screens.Remove(phoneId, out var entry))
+            return;
+        entry.Stopping = true;
+        if (!letGo)
+        {
+            entry.Stop();
+            return;
+        }
+        // written at once (a pipe write): on the way out the adb server is killed soon after
+        entry.Proc.Write(Companion.ScreenEnd);
+        Later(ScreenEndGrace, () =>
+        {
+            entry.Stop();
+            return false;
+        });
+    }
+
+    /// <summary>Tell ScreenBridge DARK or LIGHT (a phone without one: nothing).</summary>
+    void ScreenSay(string phoneId, string word)
+    {
+        if (_screens.TryGetValue(phoneId, out var entry) && entry.Ready)
+        {
+            var proc = entry.Proc;
+            Rt.Background(() => proc.Write(word));
+        }
+    }
+
+    internal bool Managed(string phoneId) => _screens.ContainsKey(phoneId);
+
+    void OnScreenLine(string phoneId, Kept entry, string line)
+    {
+        if (Companion.ParseScreenLine(line) is not { } what)
+            return;
+        switch (what.Kind)
+        {
+            case "ready":
+                entry.Ready = true;
+                // dark at once when the computer connects (owner, 2026-12-14), unless its own screen is shown here
+                if (!_sessions.ContainsKey((phoneId, Streaming.Screen)))
+                    ScreenSay(phoneId, Companion.ScreenDark);
+                break;
+            case "dark" when _dark.Add(phoneId):
+            case "light" when _dark.Remove(phoneId):
+                RenewLink(phoneId);         // the companion holds the screen on only while it is dark
+                break;
+            case "error":
+                AgentLog.Write("screen: " + what.Value);
+                break;
+        }
+    }
+
+    void OnScreenEnd(string phoneId, Kept? entry)
+    {
+        if (entry is null || _screens.GetValueOrDefault(phoneId) != entry || entry.Stopping)
+            return;
+        _screens.Remove(phoneId);
+        if (_dark.Remove(phoneId))
+            RenewLink(phoneId);
+        Once(StreamRestart, () =>
+        {
+            if (SerialOf(phoneId) is { } serial && _companionOk.Contains(phoneId))
+                ScreenOn(phoneId, serial);
         });
     }
 

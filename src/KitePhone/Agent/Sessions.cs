@@ -103,7 +103,7 @@ public sealed partial class PhoneAgent
     }
 
     /// <summary>KiteOS close_on_phone: a window closed here; its app is paused if it is what the phone plays, then
-    /// taken off the phone's recent apps. HANDED_OVER: closed there too, and the KiteOS lock back.</summary>
+    /// taken off the phone's recent apps. HANDED_OVER: closed there too, and the phone locked again.</summary>
     void CloseOnPhone(string serial, string package, bool handedOver)
     {
         var r = Adb.Shell(serial, 15, StatusText.Command);
@@ -302,11 +302,13 @@ public sealed partial class PhoneAgent
         s.Codec ??= Reg.Get(s.PhoneId)?.Codec is { Length: > 0 } c ? c : "h264";
         var st = StreamSettings(s.PhoneId);
         var mode = PowerMode;
+        // managed sleep runs the phone's panel; a window's own "screen off" would put it back on when it closes
+        var screenOff = _settings.ScreenOff && !Managed(s.PhoneId);
         List<string> argv = s.Package == Streaming.Screen
-            ? Streaming.MirrorArgs(s.Serial, s.Label, mode, s.WindowArg, _settings.ScreenOff, st.Rate, s.Codec, st.BufferMs,
+            ? Streaming.MirrorArgs(s.Serial, s.Label, mode, s.WindowArg, screenOff, st.Rate, s.Codec, st.BufferMs,
                 st.Fps, s.EncoderOptions)
             : Streaming.ScrcpyArgs(s.Serial, s.Package, s.Label, mode, s.Audio, s.Restarted, s.DisplayArg, s.WindowArg,
-                _settings.ScreenOff, st.Rate, s.Codec, st.BufferMs, st.Fps, st.AudioRate, st.AudioBufferMs, s.EncoderOptions);
+                screenOff, st.Rate, s.Codec, st.BufferMs, st.Fps, st.AudioRate, st.AudioBufferMs, s.EncoderOptions);
         argv.AddRange(Streaming.HiddenWindowArgs(s.ClientWidth, s.ClientHeight, argv.Contains("--flex-display")));
         IChildProcess? me = null;
         var own = Rt.OwnPicture;
@@ -448,11 +450,16 @@ public sealed partial class PhoneAgent
             // closed here: closed on the phone too, not left in its recent apps
             var serial = SerialOf(s.PhoneId);
             if (serial is not null && s.Package == Streaming.Screen)
-                Rt.Background(() => Adb.Shell(serial, 15, Companion.MirrorArgs(false)));   // the lock comes back
+            {
+                Rt.Background(() => Adb.Shell(serial, 15, Companion.MirrorArgs(false)));
+                ScreenSay(s.PhoneId, Companion.ScreenDark);       // locked and dark again
+            }
             else if (serial is not null && !s.Reopen && s.Started > 0)
             {
                 var handedOver = s.OnPhone is not null;
                 Rt.Background(() => CloseOnPhone(serial, s.Package, handedOver));
+                if (handedOver)
+                    ScreenSay(s.PhoneId, Companion.ScreenDark);   // it was lit for the protected video
             }
             if (!_sessions.Keys.Any(k => k.Item1 == s.PhoneId && k.Item2 != Streaming.Screen))
                 UnwatchDrops(s.PhoneId);
@@ -520,7 +527,7 @@ public sealed partial class PhoneAgent
     }
 
     /// <summary>KiteOS to_phone: the app shows a protected video and Android drops our input; it goes to the phone's
-    /// own screen (the KiteOS lock out of the way), and back here when it is no longer protected.</summary>
+    /// own screen (lit, to be unlocked there), and back here when it is no longer protected.</summary>
     void ToPhone(string phoneId, string package)
     {
         var serial = SerialOf(phoneId);
@@ -539,7 +546,11 @@ public sealed partial class PhoneAgent
             var (task, display) = (wins[0].Task, wins[0].Display);
             Adb.Shell(serial, 10, Companion.MirrorArgs(true));
             Adb.Shell(serial, 15, $"input keyevent KEYCODE_WAKEUP; am display move-stack {task} 0");
-            Rt.Post(() => OnPhoneNow(s, task, display));
+            Rt.Post(() =>
+            {
+                ScreenSay(s.PhoneId, Companion.ScreenLight);      // the owner must see it there
+                OnPhoneNow(s, task, display);
+            });
         });
     }
 
@@ -547,8 +558,8 @@ public sealed partial class PhoneAgent
     {
         s.Handing = false;
         s.OnPhone = new OnPhone(task, display, Rt.Now);
-        Say("info", $"{s.Label} is showing a protected video, which cannot be shown here: carry on on your " +
-                    "phone. It comes back here when the next video can be.", notify: true);
+        Say("info", $"{s.Label} is showing a protected video, which cannot be shown here: unlock your " +
+                    "phone and carry on there. It comes back here when the next video can be.", notify: true);
         Later(OnPhoneCheck, () => CheckOnPhone(s));
     }
 
@@ -580,7 +591,11 @@ public sealed partial class PhoneAgent
             }
             Adb.Shell(serial, 15, $"am display move-stack {on.Task} {on.Display}");
             Adb.Shell(serial, 10, Companion.MirrorArgs(false));
-            Rt.Post(() => BackHere(s));
+            Rt.Post(() =>
+            {
+                ScreenSay(s.PhoneId, Companion.ScreenDark);       // locked and dark again
+                BackHere(s);
+            });
         });
         return true;
     }

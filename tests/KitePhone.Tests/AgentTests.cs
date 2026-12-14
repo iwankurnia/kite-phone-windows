@@ -23,6 +23,36 @@ public static class AgentTests
         Assert.Equal(name, e.Name);
     }
 
+    public static void ManagedSleepBridge()
+    {
+        // owner, 2026-12-14: connected, the phone never really sleeps; ScreenBridge darkens it on connect, the
+        // companion holds the screen only while it is dark, and a dark phone sleeps for real when let go
+        var r = new Rig();
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        r.Adb.Answers["shell pm list packages --show-versioncode"] =
+            new AdbResult(0, $"package:{Companion.Package} versionCode:{Companion.MinVersion}\n", "", []);
+        r.Agent.OnDevices([Rig.Dev("AQ1")]);
+        Assert.False(r.Rt.Running("ScreenBridge").Any(), "not before the companion's service is on");
+        r.Adb.Reads[Companion.StateUri] = System.Text.Encoding.UTF8.GetBytes("{\"lock\":true,\"auto_connect\":true}");
+        r.Rt.Fire(PhoneAgent.LinkRenew);                                     // asked again: linked now
+        var bridge = r.Rt.Running("ScreenBridge").Single();
+        Assert.Contains("app_process", bridge.Args);
+        Assert.True(bridge.Spec.Stdin);
+        bridge.Line("READY");
+        Assert.Seq([Companion.ScreenDark], bridge.Written);                  // dark at once on connect
+        Assert.True(r.Agent.Managed("aq1serial"));
+        r.Adb.Calls.Clear();
+        bridge.Line("DARK");
+        Assert.True(r.Adb.Called("--ez dark true"), "the companion holds the screen while dark");
+        r.Adb.Calls.Clear();
+        bridge.Line("LIGHT");                                                // the power button on the dark phone
+        Assert.True(r.Adb.Called("--ez dark false"), "lit: the phone is Android's again");
+        bridge.Line("ERROR panel nope");                                     // logged, nothing else
+        r.Agent.OnDevices([]);                                               // the phone went
+        Assert.Equal(Companion.ScreenEnd, bridge.Written[^1]);
+        Assert.False(r.Agent.Managed("aq1serial"));
+    }
+
     public static void SecondPhoneIsPairedButNotTakenIntoUse()
     {
         // owner, 2026-12-08: several phones, one connected at a time

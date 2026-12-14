@@ -152,6 +152,20 @@ public static class PhoneTests
         Assert.Equal("wifi_link", s[16]);
         Assert.Equal("false", s[17]);
         Assert.Equal("true", Companion.ConnectedArgs(75, "k", true, wifiLink: true)[17]);
+        // managed sleep instead of the KiteOS lock (companion 1.0.41): the screen held only while dark
+        Assert.Equal("managed_sleep", s[22]);
+        Assert.Equal("true", s[23]);
+        Assert.Equal("dark", s[25]);
+        Assert.Equal("false", s[26]);
+        Assert.Equal("true", Companion.ConnectedArgs(75, "k", dark: true)[26]);
+        Assert.Equal(41, Companion.MinVersion);
+        Assert.Contains("app_process / org.kiteos.phone.companion.ScreenBridge", Companion.ScreenCommand);
+        Assert.Equal(("ready", (string?)null), Companion.ParseScreenLine("READY"));
+        Assert.Equal(("dark", (string?)null), Companion.ParseScreenLine("DARK\r"));
+        Assert.Equal(("light", (string?)null), Companion.ParseScreenLine(" LIGHT"));
+        Assert.Equal(("error", (string?)"lock nope"), Companion.ParseScreenLine("ERROR lock nope"));
+        foreach (var junk in new[] { "", "DEBUG display on=true", "dark", "LIGHTS" })
+            Assert.Null(Companion.ParseScreenLine(junk), junk);
         Assert.Null(Companion.AwakeArgs("reboot"));
     }
 

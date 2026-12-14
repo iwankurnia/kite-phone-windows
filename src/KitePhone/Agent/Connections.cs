@@ -616,6 +616,9 @@ public sealed partial class PhoneAgent
             return;
         _linked[phoneId] = Later(LinkRenew, () => RenewLink(phoneId));
         RenewLink(phoneId);
+        // managed sleep needs the companion's service (it holds the screen while the phone is dark)
+        if (_companionOk.Contains(phoneId) && SerialOf(phoneId) is { } serial)
+            ScreenOn(phoneId, serial);
     }
 
     /// <summary>Tell the companion this computer is going (its lock closes).</summary>
@@ -624,6 +627,7 @@ public sealed partial class PhoneAgent
         if (!_linked.Remove(phoneId, out var id))
             return;
         Rt.Cancel(id);
+        ScreenOff(phoneId);
         if (serial is not null)
             Adb.Shell(serial, 5, Companion.DisconnectedArgs());
     }
@@ -635,7 +639,8 @@ public sealed partial class PhoneAgent
         if (SerialOf(phoneId) is { } serial)
         {
             var streaming = _sessions.Keys.Any(k => k.Item1 == phoneId);
-            var args = Companion.ConnectedArgs(LinkFor, _hostName, streaming, _settings.Vibrate, AdbText.IsWifi(serial));
+            var args = Companion.ConnectedArgs(LinkFor, _hostName, streaming, _settings.Vibrate, AdbText.IsWifi(serial),
+                _dark.Contains(phoneId));
             Rt.Background(() => Adb.Shell(serial, 15, args));
         }
         return true;

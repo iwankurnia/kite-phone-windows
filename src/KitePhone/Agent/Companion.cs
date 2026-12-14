@@ -45,9 +45,9 @@ internal static partial class Companion
     public const string WallpaperUri = "content://" + Authority + "/wallpaper";
     public const string EventsUri = "content://" + Authority + "/events";
     public const string PackagesUri = "content://" + Authority + "/packages";
-    /// <summary>40 (1.0.40): low-latency Wi-Fi only over Wi-Fi (wifi_link), one lock; 39 (1.0.39): the real media volume, full while streaming; 38 (1.0.38): the full-volume hold always released; 37 (1.0.37): MEDIA, the media volume in hello and media events; 36 (1.0.36): media volume full while windows are open; 35 (1.0.35): no app-window detection, keys untouched; 34 (1.0.34): DUMP; 33 (1.0.33): pagers, any video element; 32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
+    /// <summary>41 (1.0.41): managed sleep (ScreenBridge, managed_sleep, dark); 40 (1.0.40): low-latency Wi-Fi only over Wi-Fi (wifi_link), one lock; 39 (1.0.39): the real media volume, full while streaming; 38 (1.0.38): the full-volume hold always released; 37 (1.0.37): MEDIA, the media volume in hello and media events; 36 (1.0.36): media volume full while windows are open; 35 (1.0.35): no app-window detection, keys untouched; 34 (1.0.34): DUMP; 33 (1.0.33): pagers, any video element; 32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
     /// clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon bundles.</summary>
-    public const int MinVersion = 40;
+    public const int MinVersion = 41;
     public const string Grant = "android.permission.WRITE_SECURE_SETTINGS";
     public const string SetupActivity = Package + "/.SetupActivity";
     public const string AwakeActivity = Package + "/.AwakeActivity";
@@ -66,6 +66,32 @@ internal static partial class Companion
     /// <summary>The clipboard bridge, run as adb's shell from the companion's own APK.</summary>
     public const string ClipCommand = "CLASSPATH=$(pm path " + Package + " | sed -n 's/^package://p' | head -n 1) " +
                                       "exec app_process / " + Package + ".ClipBridge";
+
+    /// <summary>Managed sleep (companion 1.0.41+): ScreenBridge, run as adb's shell from the companion's APK for as long
+    /// as the phone is connected. It turns every sleep Android would take into a locked, awake phone with its panel
+    /// off, so the windows here keep working.</summary>
+    public const string ScreenCommand = "CLASSPATH=$(pm path " + Package + " | sed -n 's/^package://p' | head -n 1) " +
+                                        "exec app_process / " + Package + ".ScreenBridge";
+    /// <summary>To ScreenBridge: lock the phone and switch its panel off now.</summary>
+    public const string ScreenDark = "DARK\n";
+    /// <summary>To ScreenBridge: the panel on again (the owner must see the phone's own screen).</summary>
+    public const string ScreenLight = "LIGHT\n";
+    /// <summary>To ScreenBridge: the computer lets go: a dark phone sleeps for real, and it ends.</summary>
+    public const string ScreenEnd = "END\n";
+
+    /// <summary>A ScreenBridge line: ready, dark, light or error (with what went wrong); null for anything else.</summary>
+    public static (string Kind, string? Value)? ParseScreenLine(string? line)
+    {
+        line = (line ?? "").Trim();
+        return line switch
+        {
+            "READY" => ("ready", null),
+            "DARK" => ("dark", null),
+            "LIGHT" => ("light", null),
+            _ when line.StartsWith("ERROR", StringComparison.Ordinal) => ("error", line.Length > 6 ? line[6..] : ""),
+            _ => null,
+        };
+    }
 
     static JsonNode? Json(byte[]? data)
     {
@@ -104,8 +130,12 @@ internal static partial class Companion
     /// <summary>KiteOS companion.connected_args: this computer (NAME) is connected for SECONDS;
     /// STREAMING: it shows the phone's apps now (media volume full meanwhile); WIFI_LINK: over
     /// Wi-Fi, not a cable (companion 1.0.40+: Wi-Fi power saving off only while streaming over
-    /// Wi-Fi; over a cable the low-latency lock broke the phone's own Wi-Fi, 2026-12-10).</summary>
-    public static string[] ConnectedArgs(int seconds, string? name, bool streaming = false, bool vibrate = false, bool wifiLink = false) =>
+    /// Wi-Fi; over a cable the low-latency lock broke the phone's own Wi-Fi, 2026-12-10);
+    /// managed_sleep: no KiteOS lock, ScreenBridge runs the phone's sleep instead (companion 1.0.41+; owner,
+    /// 2026-12-14: Windows first, KiteOS and the Mac keep the KiteOS lock until ported); DARK: ScreenBridge has
+    /// the phone dark now, so the companion holds the screen on (Android's timeout would really sleep it).</summary>
+    public static string[] ConnectedArgs(int seconds, string? name, bool streaming = false, bool vibrate = false, bool wifiLink = false,
+        bool dark = false) =>
     [
         "am", "broadcast", "-a", Package + ".CONNECTED", "-p", Package,
         "--ei", "for", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -113,6 +143,8 @@ internal static partial class Companion
         "--ez", "streaming", streaming ? "true" : "false",
         "--ez", "wifi_link", wifiLink ? "true" : "false",
         "--ez", "vibrate", vibrate ? "true" : "false",
+        "--ez", "managed_sleep", "true",
+        "--ez", "dark", dark ? "true" : "false",
     ];
 
     public static string[] DisconnectedArgs() => ["am", "broadcast", "-a", Package + ".DISCONNECTED", "-p", Package];
