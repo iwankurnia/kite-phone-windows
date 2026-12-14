@@ -1,6 +1,7 @@
 // Our own scrcpy client (Stream\*): the wire format against scrcpy 5.0.1's (control_msg.c, demuxer.c), the server's
 // arguments read back from scrcpy.exe's, key codes, tuned touchpad scrolling, and the agent's own-picture path.
 using KitePhone.Agent;
+using KitePhone.Core;
 using KitePhone.Stream;
 
 namespace KitePhone.Tests;
@@ -85,22 +86,27 @@ public static class StreamTests
                     words.Contains("new_display=1080x2400/420") && words.Contains("video_bit_rate=8000000"));
         Assert.Equal("scrcpy_abcdef01", ServerArgs.SocketName(0xABCDEF01));
         Assert.Throws<ArgumentException>(() => ServerArgs.ServerOptions(r with { NewDisplay = "1x1;reboot" }, 1));
-        // the flex display: 70 % of the window's pixels, both sides scaled to 1920 at most, multiples of 8
-        Assert.Equal((1344, 840), ServerArgs.DisplayPixels(1920, 1200));       // a full-screen laptop window
+        // the flex display: the window's quality of its pixels (80 % unless chosen), both sides scaled to 1920 at
+        // most, multiples of 8
+        Assert.Equal((1536, 960), ServerArgs.DisplayPixels(1920, 1200));       // a full-screen laptop window
+        Assert.Equal((1344, 840), ServerArgs.DisplayPixels(1920, 1200, share: 0.7));
         Assert.Equal((1920, 1080), ServerArgs.DisplayPixels(3840, 2160));      // a 4K screen: capped, same shape
         Assert.Equal((960, 1920), ServerArgs.DisplayPixels(1000, 2000, share: 1));
         Assert.Equal((800, 600), ServerArgs.DisplayPixels(801, 601, share: 1));
         Assert.Null(ServerArgs.DisplayPixels(0, 10));
         // never wider or taller than the phone's own screen (1080x2340): a wide window is limited by its width
         Assert.Equal((1080, 616), ServerArgs.DisplayPixels(2400, 1370, phoneScreen: (1080, 2340)));
-        Assert.Equal((752, 1680), ServerArgs.DisplayPixels(1080, 2400, phoneScreen: (1080, 2340)));  // inside it: as before
+        Assert.Equal((752, 1680), ServerArgs.DisplayPixels(1080, 2400, share: 0.7, phoneScreen: (1080, 2340)));  // inside it: as before
         Assert.Equal((1080, 616), ServerArgs.DisplayPixels(1920, 1098, phoneScreen: (1080, 2340)));  // a full-screen window
         Assert.Equal("1080x616/108", ServerArgs.Shared(new StreamRequest
             { Flex = true, NewDisplay = "2400x1370/240", PhoneScreen = (1080, 2340) }).NewDisplay);
         // the first display and the video scaled the same way; a phone-size display stays the phone's
-        var shared = ServerArgs.Shared(new StreamRequest { Flex = true, NewDisplay = "1080x2400/240", MaxSize = 0 });
+        var shared = ServerArgs.Shared(new StreamRequest { Flex = true, NewDisplay = "1080x2400/240", MaxSize = 0 }, 0.7);
         Assert.Equal("752x1680/168", shared.NewDisplay);
-        var phoneSize = ServerArgs.Shared(new StreamRequest { NewDisplay = "1080x2400/420", MaxSize = 1600 });
+        Assert.Equal(0.7, shared.Share);                                        // kept for the window's resizes
+        Assert.Equal("864x1920/192", ServerArgs.Shared(new StreamRequest { Flex = true, NewDisplay = "1080x2400/240" }).NewDisplay);
+        Assert.Equal("544x1200/120", ServerArgs.Shared(new StreamRequest { Flex = true, NewDisplay = "1080x2400/240" }, 0.5).NewDisplay);
+        var phoneSize = ServerArgs.Shared(new StreamRequest { NewDisplay = "1080x2400/420", MaxSize = 1600 }, 0.7);
         Assert.Equal("1080x2400/420", phoneSize.NewDisplay);
         Assert.Equal(1120, phoneSize.MaxSize);
         Assert.Equal(1920, ServerArgs.Shared(new StreamRequest { MaxSize = 4000 }).MaxSize);
@@ -195,6 +201,71 @@ public static class StreamTests
         Assert.Equal(15.0, t.GlideFrom);
         Assert.Equal(250.0, t.GlideTimeMs);
         Assert.Equal(new ScrollTuning(), ScrollTuning.Parse(null));
+    }
+
+    public static void QualityStepsAsKiteOS()
+    {
+        Assert.Seq([100, 90, 80, 70, 60, 50], ServerArgs.QualitySteps);
+        Assert.Equal(100, ServerArgs.QualityFor(1.0));      // a screen at 1x: 80 % would be under one pixel a point
+        Assert.Equal(90, ServerArgs.QualityFor(1.12));
+        Assert.Equal(80, ServerArgs.QualityFor(1.25));
+        Assert.Equal(80, ServerArgs.QualityFor(2.0));
+        Assert.Equal(100, ServerArgs.QualityFor(0));
+        Assert.True(ServerArgs.IsQualityStep(60));
+        Assert.False(ServerArgs.IsQualityStep(65));
+    }
+
+    public static void QualityStepReopensTheWindowAtIt()
+    {
+        var r = new Rig();
+        r.Rt.Own = true;
+        r.Frames.ScreenSize = (2880, 1720, 1.5);
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev("AQ1")]);
+        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp")], "scrcpy");
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(80, r.Frames.Opened[0].Quality);                  // every window opens at 80 %
+        Assert.Equal(0.8, r.Rt.Streams[0].Request.Share);
+        var f = r.Frames.Frames[0];
+        a.QualityMenu("aq1serial", "com.whatsapp");
+        Assert.Equal(1, f.QualityMenus);
+        // the same step, or one that is not a step: nothing happens
+        f.ChooseQuality(80);
+        f.ChooseQuality(65);
+        var first = r.Rt.Children.OfType<FakeStream>().Single();
+        Assert.False(first.Stopped);
+        // 60 %: the window closes and opens again at it
+        f.ChooseQuality(60);
+        Assert.True(first.Stopped);
+        first.End(0);
+        Assert.Equal(2, r.Rt.Streams.Count);
+        Assert.Equal(0.6, r.Rt.Streams[1].Request.Share);
+        Assert.Equal(60, r.Frames.Opened[1].Quality);
+        Assert.False(r.Adb.Called("activity recents"));               // reopened, not closed on the phone
+        // closed and opened again: 80 % again (that window only, not remembered for the app)
+        var second = r.Frames.Frames[1];
+        second.UserCloses();
+        r.Rt.Children.OfType<FakeStream>().Last().End(0);
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(80, r.Frames.Opened[2].Quality);
+        Assert.Equal(0.8, r.Rt.Streams[2].Request.Share);
+        // no menu for an app that is not open
+        Assert.Throws<PhoneError>(() => a.QualityMenu("aq1serial", "com.other.app"));
+    }
+
+    public static void ScrcpyWindowsHaveNoQualityMenu()
+    {
+        var r = new Rig();
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev("AQ1")]);
+        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp")], "scrcpy");
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(0, r.Frames.Opened[0].Quality);
+        a.QualityMenu("aq1serial", "com.whatsapp");
+        Assert.Equal(0, r.Frames.Frames[0].QualityMenus);
+        Assert.Contains("own picture", r.LastMessage);
     }
 
     public static void OwnPictureStreamsInsteadOfScrcpy()

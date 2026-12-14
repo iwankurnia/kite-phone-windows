@@ -64,12 +64,12 @@ public sealed partial class PhoneAgent
         }
     }
 
-    // KiteOS start_session
-    void StartSession(string phoneId, string package, string serial)
+    // KiteOS start_session; QUALITY: the window's picture quality when it reopens (null: the screen's default)
+    void StartSession(string phoneId, string package, string serial, int? quality = null)
     {
         var label = Reg.Apps(phoneId).FirstOrDefault(a => a.Package == package)?.Label ?? package;
         // the sound comes from a session of its own (SoundOn), never a window
-        var s = new Session(phoneId, package, label, serial) { Audio = false };
+        var s = new Session(phoneId, package, label, serial) { Audio = false, Quality = quality };
         _sessions[(phoneId, package)] = s;
         SoundOn(phoneId, serial);
         // every launch wakes the phone (it may have been put to sleep since)
@@ -169,6 +169,7 @@ public sealed partial class PhoneAgent
             screen = (0, 0, 1.0);
         }
         var scale = screen.Scale > 0 ? screen.Scale : 1.0;
+        s.Quality ??= KitePhone.Stream.ServerArgs.QualityFor(scale);
         double? room = screen.Height > 0 ? screen.Height / scale : null;
         var (size, window) = Streaming.NewDisplay(Reg.Get(s.PhoneId)?.Screen, scale, room, follow,
             Streaming.TitleRoomWindows);
@@ -190,7 +191,8 @@ public sealed partial class PhoneAgent
         IAppFrame frame;
         try
         {
-            frame = _frames.Open(new AppFrameRequest(appId, s.Label, icon, w, h, !isScreen, !follow, relaunch));
+            frame = _frames.Open(new AppFrameRequest(appId, s.Label, icon, w, h, !isScreen, !follow, relaunch,
+                Rt.OwnPicture ? s.Quality.Value : 0));
         }
         catch (Exception e)
         {
@@ -208,6 +210,7 @@ public sealed partial class PhoneAgent
             s.Frame = null;
             EndSession(s);
         };
+        frame.QualityChosen += q => ChooseQuality(s, q);
         frame.FitPressed += () =>
         {
             try
@@ -220,6 +223,19 @@ public sealed partial class PhoneAgent
             }
         };
         return true;
+    }
+
+    /// <summary>KiteOS session_line QUALITY: a step chosen in the window's quality menu; it reopens at it, as the
+    /// fit switch does.</summary>
+    void ChooseQuality(Session s, int quality)
+    {
+        if (!KitePhone.Stream.ServerArgs.IsQualityStep(quality) || quality == s.Quality || s.Closing ||
+            _sessions.GetValueOrDefault((s.PhoneId, s.Package)) != s)
+            return;
+        AgentLog.Write($"{s.Package}: picture quality {quality} %");
+        s.Quality = quality;
+        s.Reopen = true;
+        EndSession(s);
     }
 
     void CloseFrame(Session s)
@@ -318,10 +334,11 @@ public sealed partial class PhoneAgent
             {
                 // our own client: the same choices, read back from scrcpy's arguments; H.265 only where Windows
                 // has a decoder for it
-                // the phone draws 70 % of the window's pixels (1920 at most), Windows scales the picture up
-                // and never beyond the phone's own screen resolution; Windows scales the picture up
+                // the phone draws the window's quality of its pixels (1920 at most, and never beyond the phone's
+                // own screen resolution); Windows scales the picture up
                 var phone = Reg.Get(s.PhoneId)?.Screen is { Length: >= 2 } sc && sc[0] > 0 && sc[1] > 0 ? (sc[0], sc[1]) : ((int, int)?)null;
-                var request = KitePhone.Stream.ServerArgs.Shared(KitePhone.Stream.ServerArgs.FromScrcpyArgs(argv) with { PhoneScreen = phone });
+                var share = (s.Quality ?? KitePhone.Stream.ServerArgs.DefaultQuality) / 100.0;
+                var request = KitePhone.Stream.ServerArgs.Shared(KitePhone.Stream.ServerArgs.FromScrcpyArgs(argv) with { PhoneScreen = phone }, share);
                 if (request.Codec == "h265" && !Rt.HevcDecoder)
                     request = request with { Codec = "h264", CodecOptions = "" };
                 me = Rt.SpawnStream(new KitePhone.Stream.StreamSpec(Adb.Path, Adb.Env, Tools.ScrcpyServer, request),
@@ -471,7 +488,7 @@ public sealed partial class PhoneAgent
         if (!ok && !s.Closing)
             Say("error", $"{s.Label}: {Streaming.FailureReason(s.Log)}", notify: true);
         if (s.Reopen && !_sessions.ContainsKey(key) && SerialOf(s.PhoneId) is { } again)
-            StartSession(s.PhoneId, s.Package, again);
+            StartSession(s.PhoneId, s.Package, again, s.Quality);
         Touch();
         Changed_();
     }

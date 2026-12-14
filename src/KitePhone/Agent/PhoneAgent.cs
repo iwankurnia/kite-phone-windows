@@ -435,6 +435,22 @@ public sealed partial class PhoneAgent : IPhoneAgent
         return keep ? "phone" : "window";
     }
 
+    /// <summary>KiteOS QualityMenu: the window's picture quality menu (the title bar's quality button); a step
+    /// chosen there reopens the window at it. scrcpy.exe's windows (KITE_PHONE_SCRCPY=1) have none.</summary>
+    public void QualityMenu(string phoneId, string package)
+    {
+        Touch();
+        NeedPhone(phoneId);
+        if (!_sessions.TryGetValue((phoneId, package), out var s) || s.Frame is not { } frame)
+            throw new PhoneError("NotOpen", "That app is not open.");
+        if (!Rt.OwnPicture)
+        {
+            Say("info", "Picture quality needs KiteOS Phone's own picture, not scrcpy's window.");
+            return;
+        }
+        frame.ShowQualityMenu();
+    }
+
     public void MediaKey(string phoneId, string key)
     {
         Touch();

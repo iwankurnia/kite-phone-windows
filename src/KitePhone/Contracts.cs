@@ -48,6 +48,7 @@ public interface IPhoneAgent
     Task MirrorScreenAsync(string phoneId);
     void MediaKey(string phoneId, string key);   // play-pause | next | previous
     string ToggleFit(string phoneId, string package);  // returns "window" | "phone"
+    void QualityMenu(string phoneId, string package);  // the window's picture quality menu (our own picture only)
     void SetRinger(string phoneId, string mode);  // normal | vibrate | silent
     void SetVolume(string phoneId, int level);    // the media volume, 0..PhoneStatus.VolumeMax
     void SetActivePhone(string phoneId);
@@ -115,7 +116,9 @@ public sealed record AppFrameRequest(
     int ClientHeight,
     bool ShowFit,            // false for the phone's own screen
     bool FitIsPhone,         // current fit: true = the phone's own size, false = follow the window
-    string RelaunchCommand); // command line Windows uses when the taskbar button is pinned and clicked
+    string RelaunchCommand,  // command line Windows uses when the taskbar button is pinned and clicked
+    int Quality = 0);        // picture quality in per cent (ServerArgs.QualitySteps); the quality button shows
+                             // with our own picture only
 
 public interface IAppFrame
 {
@@ -130,10 +133,15 @@ public interface IAppFrame
     void Close();
     bool IsOpen { get; }
     void SetFit(bool fitIsPhone);
+    /// <summary>Opens the title bar's picture quality menu (KitePhone.exe quality); our own picture only.</summary>
+    void ShowQualityMenu();
     /// <summary>The picture area changed size (physical pixels): the agent may resize a following display.</summary>
     event Action<int, int>? Resized;
     event Action? BackPressed;
     event Action? FitPressed;
+    /// <summary>A step was chosen in the picture quality menu (per cent, not the current one): the agent reopens
+    /// the window at it (KiteOS session_line QUALITY).</summary>
+    event Action<int>? QualityChosen;
     /// <summary>Ctrl+Up / Ctrl+Down while this frame is active: one wheel notch (true = up), already sent
     /// over the picture (PhoneKeymap).</summary>
     event Action<bool>? ScrollKey;

@@ -36,10 +36,13 @@ internal sealed class FakeFrame(string appId) : IAppFrame
     public void Activate() => Activated++;
     public void Close() => Closed = true;
     public void SetFit(bool fitIsPhone) => Fit = fitIsPhone;
+    public int QualityMenus;
+    public void ShowQualityMenu() => QualityMenus++;
 
     public event Action<int, int>? Resized;
     public event Action? BackPressed;
     public event Action? FitPressed;
+    public event Action<int>? QualityChosen;
     public event Action<bool>? ScrollKey;
     public event Action? ClosedByUser;
 
@@ -50,6 +53,7 @@ internal sealed class FakeFrame(string appId) : IAppFrame
     }
 
     public void PressFit() => FitPressed?.Invoke();
+    public void ChooseQuality(int quality) => QualityChosen?.Invoke(quality);
 
     // the agent ignores these; raised so the compiler sees them used
     public void Nudge()

@@ -20,8 +20,11 @@ internal sealed class Session(string phoneId, string package, string label, stri
     public string Log { get; set; } = "";
     public string? Codec { get; set; }
     public bool Audio { get; set; } = true;
-    /// <summary>Closed to open again the other way (ToggleFit).</summary>
+    /// <summary>Closed to open again the other way (ToggleFit, a quality step).</summary>
     public bool Reopen { get; set; }
+    /// <summary>Its picture quality in per cent (ServerArgs.QualitySteps); null until the frame opens
+    /// (ServerArgs.QualityFor the screen). Kept when it reopens, never for the next time the app opens.</summary>
+    public int? Quality { get; set; }
     /// <summary>While a protected video sends it to the phone's screen.</summary>
     public OnPhone? OnPhone { get; set; }
     public bool Handing { get; set; }

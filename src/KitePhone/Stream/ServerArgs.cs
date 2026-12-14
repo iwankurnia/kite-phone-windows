@@ -36,6 +36,9 @@ public sealed record StreamRequest
     /// <summary>The phone's own screen in pixels (either order), or null: a display or video is never asked for
     /// beyond it (owner, 2026-12-11: the laptop scales the picture up instead).</summary>
     public (int W, int H)? PhoneScreen { get; init; }
+    /// <summary>The share of the window's pixels the phone draws (its picture quality / 100, ServerArgs.Shared);
+    /// a following display keeps it when the window changes size.</summary>
+    public double Share { get; init; } = ServerArgs.Share;
 
     /// <summary>The app's package (an app on its own display), else null (the phone's own screen).</summary>
     public string? Package => StartApp is { Length: > 0 } s ? s.TrimStart('+') : null;
@@ -131,11 +134,30 @@ public static class ServerArgs
     public static List<string> ShellWords(StreamRequest r, uint scid) =>
         ["CLASSPATH=" + DevicePath(scid), "app_process", "/", "com.genymobile.scrcpy.Server", .. ServerOptions(r, scid)];
 
-    /// <summary>How much of the window's pixels the phone draws (the macOS edition's PhoneResolution.share, owner
-    /// 2026-12-11): asking a phone for a whole full-screen window makes its encoder struggle or fail (a green
-    /// picture), so it draws at 70 % and Windows scales the picture up on the GPU. The dpi falls with the pixels, so
-    /// one dp stays the same size on the screen.</summary>
-    public const double Share = 0.7;
+    /// <summary>A window's picture quality, chosen from its title bar's quality button (KiteOS QUALITY_STEPS, owner
+    /// 2026-12-14: "the % quality like in the kiteos"): the share of the window's pixels the phone draws, for that
+    /// window only. Every window opens at DefaultQuality again (QualityFor).</summary>
+    public static readonly int[] QualitySteps = [100, 90, 80, 70, 60, 50];
+    public const int DefaultQuality = 80;
+
+    /// <summary>How much of the window's pixels the phone draws when nothing else is said (DefaultQuality): asking
+    /// a phone for a whole full-screen window makes its encoder struggle or fail (a green picture), so it draws
+    /// fewer and Windows scales the picture up on the GPU. The dpi falls with the pixels, so one dp stays the same
+    /// size on the screen. (70 % until 1.1.4, as the macOS edition; 80 % since, as KiteOS.)</summary>
+    public const double Share = DefaultQuality / 100.0;
+
+    /// <summary>KiteOS default_quality: a window's quality when it opens on a screen at SCALE (1.0 = 96 dpi):
+    /// DefaultQuality, or the next step up that still draws one pixel a point (100 on a screen at 1x).</summary>
+    public static int QualityFor(double scale)
+    {
+        scale = Math.Min(Math.Max(scale <= 0 ? 1.0 : scale, 1.0), 4.0);
+        foreach (var q in QualitySteps.Where(q => q >= DefaultQuality).OrderBy(q => q))
+            if (scale * q / 100.0 >= 1.0 - 1e-9)
+                return q;
+        return 100;
+    }
+
+    public static bool IsQualityStep(int quality) => Array.IndexOf(QualitySteps, quality) >= 0;
 
     /// <summary>scrcpy's own advice when an encoder refuses a size (doc/video.md, "-m1920"): the longest side.</summary>
     public const int MaxSide = 1920;
@@ -163,10 +185,11 @@ public static class ServerArgs
     }
 
     /// <summary>The request with the phone drawing SHARE of the window's pixels: a following display's "WxH/dpi"
-    /// (the dpi scaled the same way) and the video's max_size. A display of the phone's own size (phone-size mode)
+    /// (the dpi scaled the same way), the video's max_size, and Share for later resizes. A display of the phone's own size (phone-size mode)
     /// is the phone's and stays; its video is scaled through max_size.</summary>
     public static StreamRequest Shared(StreamRequest r, double share = Share)
     {
+        r = r with { Share = share };
         if (r.Flex && r.NewDisplay is { } nd && ParseDisplay(nd) is { } d &&
             DisplayPixels(d.W, d.H, MaxSide, share, r.PhoneScreen) is { } px)
         {

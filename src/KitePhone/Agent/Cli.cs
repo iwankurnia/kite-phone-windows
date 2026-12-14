@@ -29,6 +29,8 @@ public static class Cli
           keys                                 what the phone keys see in each open window
           fit APP-ID                           switch an app between following its window and the phone's
                                                own size (APP-ID: KiteOS.Phone.<phone>.<package>)
+          quality APP-ID                       that window's picture quality menu (the title bar's quality
+                                               button; that window only)
           set SETTING on|off                   screen-off, sound, prefer-cable, link, notifications,
                                                clipboard, vibrate, start-at-sign-in
           show                                 the Phone window
@@ -174,6 +176,14 @@ public static class Cli
                 if (phone is null || pkg is null)
                     throw new CliError("KitePhone.exe fit KiteOS.Phone.<phone>.<package>", 2);
                 Console.WriteLine(Str(pipe.Call("ToggleFit", phone, pkg)));
+                return 0;
+            }
+            case "quality":
+            {
+                var (phone, pkg) = rest.Length == 1 ? ParseAppId(rest[0]) : (null, null);
+                if (phone is null || pkg is null)
+                    throw new CliError("KitePhone.exe quality KiteOS.Phone.<phone>.<package>", 2);
+                pipe.Call("QualityMenu", phone, pkg);
                 return 0;
             }
             case "set":

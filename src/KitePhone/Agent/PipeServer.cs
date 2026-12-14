@@ -259,6 +259,7 @@ public sealed class PipeServer : IDisposable
             case "MirrorScreen": await agent.MirrorScreenAsync(Str(a, 0, "phone")); return null;
             case "MediaKey": agent.MediaKey(Str(a, 0, "phone"), Str(a, 1, "key")); return null;
             case "ToggleFit": return agent.ToggleFit(Str(a, 0, "phone"), Str(a, 1, "package"));
+            case "QualityMenu": agent.QualityMenu(Str(a, 0, "phone"), Str(a, 1, "package")); return null;
             case "SetRinger": agent.SetRinger(Str(a, 0, "phone"), Str(a, 1, "mode")); return null;
             case "SetVolume": agent.SetVolume(Str(a, 0, "phone"), Int(a, 1, "level")); return null;
             case "SetActivePhone": agent.SetActivePhone(Str(a, 0, "phone")); return null;

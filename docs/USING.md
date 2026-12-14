@@ -74,6 +74,12 @@ KitePhone help                    # every command
   (for apps such as TikTok that come out too big when they follow it). The app reopens the new way, and KiteOS
   Phone remembers the choice for that app. The button beside it shows the app on the **whole screen**; **F11**
   brings the window back.
+- **Picture quality:** the gauge button (left of the keyboard button) opens a menu of steps, 100 % to 50 %. The
+  phone then draws that share of the window's pixels and Windows scales the picture up: the layout stays the
+  same, the picture gets softer and the phone and Wi-Fi carry less. The app reopens at the step you chose (about
+  a second). It is for that window only: every app opens at **80 %** again next time (100 % on a screen at 100 %
+  scale, where 80 % would be under one pixel a point). `KitePhone quality APP-ID` opens the same menu. Not in
+  scrcpy's windows (`KITE_PHONE_SCRCPY=1`).
 - **The phone's own screen:** click the phone in the Phone app (it shows your wallpaper) or choose **Phone screen**
   in Start: its whole screen in a window. A locked phone shows its lock screen there, and you can unlock it
   in the window while the phone itself stays dark; closing the window locks it again.
@@ -148,6 +154,9 @@ timeout, the power button switches it off and on, and it is locked with your PIN
 never really sleeps: KiteOS Phone switches its screen off and keeps it awake underneath, because a sleeping phone
 switches every display off and its apps' windows here would go black. This needs the companion 1.0.42 or newer
 (KiteOS Phone installs it on the phone by itself) and its accessibility service on.
+
+- **Double tap** the dark screen to show the lock screen, as the power button does (companion 1.0.43 or newer).
+  A single tap, a long press or a swipe does nothing.
 
 - **When the computer connects** the phone locks and goes dark at once.
 - **The power button** on the dark phone shows the lock screen, as always; pressed again, or left alone until

@@ -57,7 +57,7 @@ public sealed partial class AppFrame : IAppFrame
     readonly StackPanel splash;
     readonly FrameworkElement ring;
     readonly TextBlock titleText;
-    readonly Button back, keys, fit, full, min, max, close;
+    readonly Button back, quality, keys, fit, full, min, max, close;
     readonly Popup reveal;
     readonly DispatcherTimer splashTimer, revealTimer;
     PictureHost? host;
@@ -65,6 +65,7 @@ public sealed partial class AppFrame : IAppFrame
     FrameKeys? ownKeys;
     IntPtr hwnd;
     bool fitIsPhone, fullScreen, closing, closed, programmatic;
+    int qualityNow;
     WINDOWPLACEMENT saved;
 
     public string AppId => req.AppId;
@@ -72,6 +73,7 @@ public sealed partial class AppFrame : IAppFrame
     public event Action<int, int>? Resized;
     public event Action? BackPressed;
     public event Action? FitPressed;
+    public event Action<int>? QualityChosen;
     public event Action<bool>? ScrollKey;
     public event Action? ClosedByUser;
 
@@ -88,6 +90,7 @@ public sealed partial class AppFrame : IAppFrame
     {
         req = request;
         fitIsPhone = request.FitIsPhone;
+        qualityNow = request.Quality;
         var icon = Images.AppIcon(request.IconPng);
 
         win = new Window
@@ -127,6 +130,9 @@ public sealed partial class AppFrame : IAppFrame
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
+        // KiteOS kite-decor's quality button (a gauge, left of the keyboard button): the picture quality menu
+        quality = Caption(QualityGlyph, "Picture quality", ShowQualityMenu);
+        quality.Visibility = Visibility.Collapsed;         // with our own picture only
         keys = Caption("\uE765", "Mapped keys", () => ownKeys?.ShowMenu(keys!));
         keys.Visibility = Visibility.Collapsed;            // with our own picture only
         fit = Caption("", "", () => FitPressed?.Invoke());
@@ -135,7 +141,7 @@ public sealed partial class AppFrame : IAppFrame
         max = Caption("\uE922", "Maximise", ToggleMaximise);
         close = Caption("\uE8BB", "Close", CloseByUser);
         close.Uid = "close";
-        var parts = new UIElement[] { back, appIcon, titleText, keys, fit, full, min, max, close };
+        var parts = new UIElement[] { back, appIcon, titleText, quality, keys, fit, full, min, max, close };
         for (int i = 0; i < parts.Length; i++)
         {
             titleBar.ColumnDefinitions.Add(new ColumnDefinition
@@ -385,6 +391,8 @@ public sealed partial class AppFrame : IAppFrame
         ownKeys = new FrameKeys(own, win);
         ownKeys.ActiveChanged += ShowKeys;
         keys.Visibility = Visibility.Visible;
+        quality.Visibility = qualityNow > 0 ? Visibility.Visible : Visibility.Collapsed;
+        quality.ToolTip = $"Picture quality: {qualityNow} %";
         ShowKeys(ownKeys.Active);
         own.SizeChanged += (_, _) => ownKeys?.PlaceEditor();
         own.FirstPicture += () =>
@@ -433,6 +441,32 @@ public sealed partial class AppFrame : IAppFrame
         win.Close();
     }
 
+    /// <summary>Segoe Fluent Icons' SpeedHigh: a gauge, as kite-decor's quality button.</summary>
+    internal const string QualityGlyph = "\uEC4A";
+
+    /// <summary>KiteOS quality_menu: "Picture quality", then the steps with the window's own ticked; another step
+    /// goes to the agent, which reopens the window at it (about a second). With our own picture only.</summary>
+    public void ShowQualityMenu()
+    {
+        if (closed || own is null || qualityNow <= 0)
+            return;
+        Activate();                 // from KitePhone.exe quality the window may be behind others
+        var menu = new ContextMenu { PlacementTarget = quality, Placement = PlacementMode.Bottom };
+        menu.Items.Add(new MenuItem { Header = "Picture quality", IsEnabled = false });
+        foreach (var q in KitePhone.Stream.ServerArgs.QualitySteps)
+        {
+            var item = new MenuItem { Header = $"{q} %", IsCheckable = true, IsChecked = q == qualityNow };
+            item.Click += (_, _) =>
+            {
+                if (q != qualityNow)
+                    QualityChosen?.Invoke(q);
+            };
+            menu.Items.Add(item);
+        }
+        menu.Closed += (_, _) => FocusPicture();
+        menu.IsOpen = true;
+    }
+
     public void SetFit(bool fitIsPhone)
     {
         this.fitIsPhone = fitIsPhone;
@@ -453,7 +487,7 @@ public sealed partial class AppFrame : IAppFrame
     {
         string key = active ? "TextFillColorPrimaryBrush" : "TextFillColorTertiaryBrush";
         titleText.SetResourceReference(TextBlock.ForegroundProperty, key);
-        foreach (var b in new[] { back, keys, fit, full, min, max, close })
+        foreach (var b in new[] { back, quality, keys, fit, full, min, max, close })
             b.SetResourceReference(Control.ForegroundProperty, key);
         if (active)
         {
@@ -619,12 +653,12 @@ public sealed partial class AppFrame : IAppFrame
     internal bool IsFullScreen => fullScreen;
 
     /// <summary>Clicks a title-bar button through UI Automation (its real Click handler), for checks:
-    /// back | fit | full | min | max | close.</summary>
+    /// back | quality | keys | fit | full | min | max | close.</summary>
     internal void InvokeButton(string which)
     {
         var b = which switch
         {
-            "back" => back, "keys" => keys, "fit" => fit, "full" => full, "min" => min, "max" => max, "close" => close,
+            "back" => back, "quality" => quality, "keys" => keys, "fit" => fit, "full" => full, "min" => min, "max" => max, "close" => close,
             _ => null,
         };
         if (b is not null && new System.Windows.Automation.Peers.ButtonAutomationPeer(b)

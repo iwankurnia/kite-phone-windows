@@ -430,7 +430,8 @@ internal sealed class StreamPicture : HwndHost
         if (closed || hwnd == IntPtr.Zero || stream.Session == 0)
             return;
         GetClientRect(hwnd, out var r);
-        if (ServerArgs.DisplayPixels(r.Width, r.Height, phoneScreen: stream.Request.PhoneScreen) is not { } px || px == lastResize)
+        if (ServerArgs.DisplayPixels(r.Width, r.Height, share: stream.Request.Share,
+            phoneScreen: stream.Request.PhoneScreen) is not { } px || px == lastResize)
             return;
         lastResize = px;
         stream.Send(ControlMessage.Resize(px.W, px.H));
