@@ -158,7 +158,7 @@ public static class PhoneTests
         Assert.Equal("dark", s[25]);
         Assert.Equal("false", s[26]);
         Assert.Equal("true", Companion.ConnectedArgs(75, "k", dark: true)[26]);
-        Assert.Equal(41, Companion.MinVersion);
+        Assert.Equal(42, Companion.MinVersion);
         Assert.Contains("app_process / org.kiteos.phone.companion.ScreenBridge", Companion.ScreenCommand);
         Assert.Equal(("ready", (string?)null), Companion.ParseScreenLine("READY"));
         Assert.Equal(("dark", (string?)null), Companion.ParseScreenLine("DARK\r"));

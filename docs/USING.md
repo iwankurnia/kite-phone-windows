@@ -130,7 +130,7 @@ Open **KiteOS Phone** and click **Phone settings**.
   cable to Wi-Fi so you can unplug it.
 - **Turn off the phone's screen:** the phone's own screen goes dark while its apps are open here. The apps keep
   running and the windows keep working. This saves the phone's battery. From a terminal:
-  `KitePhone set screen-off on`. With the companion 1.0.41 or newer the phone is dark anyway (see
+  `KitePhone set screen-off on`. With the companion 1.0.42 or newer the phone is dark anyway (see
   [When the phone is locked](#when-the-phone-is-locked)), and this matters only before its setup is finished.
 - **Play the phone's sound here:** the phone's sound plays here for the whole connection. Turn it off to keep
   the sound on the phone. From a terminal: `KitePhone set sound off`.
@@ -146,7 +146,7 @@ Open **KiteOS Phone** and click **Phone settings**.
 While the computer is connected, the phone looks and behaves as usual: it goes dark after its own screen
 timeout, the power button switches it off and on, and it is locked with your PIN, pattern or fingerprint. But it
 never really sleeps: KiteOS Phone switches its screen off and keeps it awake underneath, because a sleeping phone
-switches every display off and its apps' windows here would go black. This needs the companion 1.0.41 or newer
+switches every display off and its apps' windows here would go black. This needs the companion 1.0.42 or newer
 (KiteOS Phone installs it on the phone by itself) and its accessibility service on.
 
 - **When the computer connects** the phone locks and goes dark at once.
