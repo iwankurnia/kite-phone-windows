@@ -62,7 +62,9 @@ KitePhone help                    # every command
   [When the phone is locked](#when-the-phone-is-locked)). With the tile on, the phone switches Wireless
   debugging on whenever it joins Wi-Fi, so the computer finds it again by itself.
 - Open an app from Start or from the Phone app. Opening it again brings its window forward.
-  A window with the app's icon opens at once and gives way to the app when the phone has started it.
+  The app's icon shows at once, on a round backdrop with a ring turning round it (and in the taskbar), and the
+  app's window opens in its place, centred on it, when the phone has started the app. If nothing comes within
+  20 seconds the window shows "Could not open <app>." with a Close button.
   Closing the window closes the app on the phone too (it leaves the phone's recent apps), unless the phone's
   own screen is showing it.
 - **An app's window** has Android's **Back** at the left of its title bar (a right click in the picture is Back

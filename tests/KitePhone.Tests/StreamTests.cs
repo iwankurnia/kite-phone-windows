@@ -403,6 +403,20 @@ public static class StreamTests
         Assert.Equal(0, old.Rt.Timers.Count(t => t.Seconds == Streaming.BackCheck));
     }
 
+    public static void LaunchSplashTurnsSlowerInBatterySaver()
+    {
+        var r = new Rig();
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev("AQ1")]);
+        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp"), new("jp.naver.line.android", "LINE")], "scrcpy");
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(30, r.Frames.Opened[0].SplashFps);
+        r.Power.Change("saving");
+        a.LaunchAppAsync("aq1serial", "jp.naver.line.android").Wait();
+        Assert.Equal(15, r.Frames.Opened[1].SplashFps);
+    }
+
     public static void ScrcpyWindowsHaveNoQualityMenu()
     {
         var r = new Rig();

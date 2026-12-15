@@ -189,7 +189,10 @@ internal static class Native
     // ---- misc
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
-    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2, DWMWCP_ROUNDSMALL = 3;
+    public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1, DWMWCP_ROUND = 2, DWMWCP_ROUNDSMALL = 3;
+    /// <summary>DWMWA_CLOAK: hidden from the screen (and the taskbar and Alt+Tab) while DWM still draws it;
+    /// DWMWA_BORDER_COLOR with DWMWA_COLOR_NONE: no border of Windows 11's own.</summary>
+    public const int DWMWA_CLOAK = 13, DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
 
     // ---- monitor helpers in physical pixels (the process is per-monitor DPI aware v2)
     public static IntPtr MonitorUnderCursor()

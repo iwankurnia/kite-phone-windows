@@ -254,6 +254,34 @@ public static class CoreTests
         Assert.Null(PhoneNotes.DisplayTimestamp(long.MaxValue, now));
     }
 
+    // the launch splash: only the app's icon on a round backdrop with a turning ring (KiteOS kite-phone-splash,
+    // owner 2026-12-15: "show loading only with app icon")
+    public static void LaunchSplashMeasures()
+    {
+        Assert.Equal(96.0, SplashLook.Icon);
+        Assert.Equal(62.0, SplashLook.Ring);
+        Assert.Equal(3.5, SplashLook.Line);
+        Assert.Equal(71.0, SplashLook.Disc);
+        Assert.Equal(162.0, SplashLook.Side);                       // 2 * (DISC + SHADOW + 2)
+        Assert.Equal(1.1, SplashLook.TurnSeconds);
+        Assert.True(Math.Abs(SplashLook.Arc - 0.6 * Math.PI) < 1e-12);
+        Assert.Equal(30, SplashLook.FrameRate("balanced"));
+        Assert.Equal(30, SplashLook.FrameRate(null));
+        Assert.Equal(15, SplashLook.FrameRate("saving"));            // Battery saver
+        // the shadow darkens towards the disc, and stays inside the splash
+        Assert.True(SplashLook.ShadowRing(8) is { Radius: 79.0, Opacity: var faint } && Math.Abs(faint - 0.0055) < 1e-12);
+        Assert.True(SplashLook.ShadowRing(1) is { Radius: 72.0, Opacity: var dark } && Math.Abs(dark - 0.044) < 1e-12);
+        Assert.True(SplashLook.ShadowRing(8).Radius + 1.5 <= SplashLook.Side / 2);
+        // the arc starts at the top of the ring and goes clockwise (rightwards) by 0.6 pi
+        var (start, end) = SplashLook.ArcEnds(81, 81);
+        Assert.True(Math.Abs(start.X - 81) < 1e-9 && Math.Abs(start.Y - 19) < 1e-9, $"{start}");
+        Assert.True(end.X > 81 && end.Y > 81, $"{end}");            // past three o'clock: 0.1 pi below it
+        Assert.True(Math.Abs(Math.Sqrt((end.X - 81) * (end.X - 81) + (end.Y - 81) * (end.Y - 81)) - 62) < 1e-9);
+        // centred on the picture area, under the window's title bar: the window opens centred on the icon
+        Assert.Equal((939, 453), SplashLook.Origin(100, 50, 1920, 1000, 48, 243));   // centre (1060, 574)
+        Assert.Equal((-1, -33), SplashLook.Origin(0, 0, 160, 10, 48, 162));         // no room under the bar: centred on its foot
+    }
+
     public static void FitIsRememberedPerApp()
     {
         var path = Path.Combine(Temp.Dir(), "phone-fit.txt");

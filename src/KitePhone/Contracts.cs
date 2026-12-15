@@ -124,8 +124,9 @@ public sealed record AppFrameRequest(
     bool ShowFit,            // false for the phone's own screen
     bool FitIsPhone,         // current fit: true = the phone's own size, false = follow the window
     string RelaunchCommand,  // command line Windows uses when the taskbar button is pinned and clicked
-    int Quality = 0);        // picture quality in per cent (ServerArgs.QualitySteps); the quality button shows
+    int Quality = 0,         // picture quality in per cent (ServerArgs.QualitySteps); the quality button shows
                              // with our own picture only
+    int SplashFps = 30);     // the launch splash's frame rate (SplashLook.FrameRate: 15 in Battery saver)
 
 public interface IAppFrame
 {

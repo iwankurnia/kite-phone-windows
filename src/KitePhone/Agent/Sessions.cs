@@ -192,7 +192,7 @@ public sealed partial class PhoneAgent
         try
         {
             frame = _frames.Open(new AppFrameRequest(appId, s.Label, icon, w, h, !isScreen, !follow, relaunch,
-                Rt.OwnPicture ? s.Quality.Value : 0));
+                Rt.OwnPicture ? s.Quality.Value : 0, SplashLook.FrameRate(PowerMode)));
         }
         catch (Exception e)
         {

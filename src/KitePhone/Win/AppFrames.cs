@@ -7,8 +7,12 @@
 //   button_at_index: "a phone window's full screen comes left of minimise, its fit switch last").
 // - Its own taskbar button, icon and pin: the window's AppUserModelID and relaunch properties are set
 //   before it is first shown (KiteOS: the app id phone.<id>.<pkg> and its .desktop).
-// - Until scrcpy's window is taken in, the picture area is kite-phone-splash: the app's icon (96 px), its
-//   name and a spinner; after LONGEST_S (20 s) without it, "Could not open <name>." and a Close button.
+// - Until the first picture (or scrcpy's window) comes, the frame waits out of sight (cloaked: DWM still draws
+//   it, so the picture starts as usual) and KiteOS's kite-phone-splash shows in its place: only the app's icon
+//   on a round backdrop with a ring turning round it (LaunchSplash.cs; owner, 2026-12-15: "show loading only
+//   with app icon"), centred where the picture will be, so the window opens centred on the icon. After
+//   LONGEST_S (20 s) without a picture the frame shows itself with "Could not open <name>." and a Close button.
+//   Should Windows refuse to cloak it, the frame shows at once with the icon, name and spinner inside, as before.
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
@@ -60,6 +64,11 @@ public sealed partial class AppFrame : IAppFrame
     readonly Button back, quality, keys, fit, full, min, max, close;
     readonly Popup reveal;
     readonly DispatcherTimer splashTimer, revealTimer;
+    readonly ImageSource? icon;
+    /// <summary>The launch splash in the frame's place, while the frame is cloaked (out of sight).</summary>
+    LaunchSplash? launch;
+    bool cloaked;
+    string icoPath = "";
     PictureHost? host;
     StreamPicture? own;
     FrameKeys? ownKeys;
@@ -91,7 +100,7 @@ public sealed partial class AppFrame : IAppFrame
         req = request;
         fitIsPhone = request.FitIsPhone;
         qualityNow = request.Quality;
-        var icon = Images.AppIcon(request.IconPng);
+        icon = Images.AppIcon(request.IconPng);
 
         win = new Window
         {
@@ -307,9 +316,77 @@ public sealed partial class AppFrame : IAppFrame
         hwnd = new WindowInteropHelper(win).EnsureHandle();
         SetIdentity();
         Place();
+        // out of sight until the first picture: the launch splash stands in for it
+        cloaked = Cloak(true);
+        if (cloaked)
+            splash.Visibility = Visibility.Collapsed;      // its spinner would turn unseen
         PhoneKeys.Register(this);
         splashTimer.Start();
         win.Show();
+        if (cloaked)
+            ShowLaunchSplash();
+    }
+
+    bool Cloak(bool on)
+    {
+        int value = on ? 1 : 0;
+        return DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref value, sizeof(int)) == 0;
+    }
+
+    /// <summary>The icon-only splash, centred on the frame's picture area (so the window opens centred on the
+    /// icon), with the app's identity: the taskbar shows the app's icon from the start.</summary>
+    void ShowLaunchSplash()
+    {
+        try
+        {
+            var ls = new LaunchSplash(req.Title, icon, req.SplashFps);
+            var h = new WindowInteropHelper(ls).EnsureHandle();
+            ShellInterop.SetWindowIdentity(h, req.AppId, string.IsNullOrEmpty(req.RelaunchCommand) ? null : req.RelaunchCommand,
+                req.Title, icoPath == "" ? null : icoPath + ",0");
+            int bar = (int)Math.Round(TitleH * GetDpiForWindow(hwnd) / 96.0);
+            // twice: the first move may bring it to another monitor's DPI (WPF then rescales it)
+            for (int i = 0; i < 2; i++)
+            {
+                GetClientRect(hwnd, out var cr);
+                var at = new POINT();
+                ClientToScreen(hwnd, ref at);
+                GetWindowRect(h, out var sr);
+                var (x, y) = SplashLook.Origin(at.X, at.Y, cr.Width, cr.Height, bar, sr.Width);
+                SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            ls.ClosedByUser += () =>
+            {
+                if (launch == ls)
+                    launch = null;
+                CloseByUser();
+            };
+            launch = ls;
+            ls.Show();
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException)
+        {
+            Trace.WriteLine("KiteOS Phone: launch splash: " + e.Message);
+            Reveal();
+        }
+    }
+
+    /// <summary>The frame takes the splash's place: in sight again (still where it was put, centred on the icon),
+    /// and the splash goes. Active if the splash was (someone clicked it).</summary>
+    void Reveal()
+    {
+        if (cloaked)
+        {
+            cloaked = false;
+            Cloak(false);
+        }
+        if (launch is { } ls)
+        {
+            launch = null;
+            bool wasActive = ls.IsActive;
+            ls.CloseByFrame();
+            if (wasActive && !closed)
+                win.Activate();
+        }
     }
 
     void SetIdentity()
@@ -329,6 +406,7 @@ public sealed partial class AppFrame : IAppFrame
         }
         if (ico == "")
             ico = Images.GenericPhoneIco();
+        icoPath = ico;
         ShellInterop.SetWindowIdentity(hwnd, req.AppId, string.IsNullOrEmpty(req.RelaunchCommand) ? null : req.RelaunchCommand,
             req.Title, ico == "" ? null : ico + ",0");
     }
@@ -365,6 +443,7 @@ public sealed partial class AppFrame : IAppFrame
             picture.Children.Add(host);
         }
         splash.Visibility = Visibility.Collapsed;
+        Reveal();
         win.UpdateLayout();
         void Take()
         {
@@ -406,6 +485,7 @@ public sealed partial class AppFrame : IAppFrame
         {
             splashTimer.Stop();
             splash.Visibility = Visibility.Collapsed;
+            Reveal();
             if (win.IsActive)
                 own?.FocusPicture();
         };
@@ -523,8 +603,20 @@ public sealed partial class AppFrame : IAppFrame
     void SplashFailed()
     {
         splashTimer.Stop();
-        if (closed || HasPicture)
+        if (closed)
             return;
+        if (HasPicture)
+        {
+            // our own picture is there but has drawn nothing yet: the frame in sight, with its spinner and its
+            // own Close, rather than the splash on its own
+            if (own is { HasPicture: false })
+                splash.Visibility = Visibility.Visible;
+            Reveal();
+            return;
+        }
+        // the frame comes into sight with the words, in the splash's place
+        splash.Visibility = Visibility.Visible;
+        Reveal();
         splash.Children.Remove(ring);
         var text = new TextBlock
         {
@@ -781,6 +873,11 @@ public sealed partial class AppFrame : IAppFrame
     {
         closed = true;
         splashTimer.Stop();
+        if (launch is { } ls)
+        {
+            launch = null;
+            ls.CloseByFrame();
+        }
         revealTimer.Stop();
         reveal.IsOpen = false;
         PhoneKeys.Unregister(this);
