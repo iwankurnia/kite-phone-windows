@@ -38,6 +38,9 @@ public interface IPhoneAgent
     void Forget(string phoneId);
     void Disconnect(string phoneId);
     void SetSetting(string name, bool value);
+    /// <summary>Settings' Picture quality: what app windows open at from now on, 0 (Automatic) or a step of
+    /// ServerArgs.QualitySteps (KiteOS SetSetting "quality"); BadSetting for anything else.</summary>
+    void SetQuality(int quality);
     /// <summary>Cached status (10 s fresh); a background read is started when older. Null until first read.</summary>
     PhoneStatus? GetPhoneStatus(string phoneId);
     void Reconnect(string phoneId);
@@ -141,6 +144,8 @@ public interface IAppFrame
     void ShowQualityMenu();
     /// <summary>The picture area changed size (physical pixels): the agent may resize a following display.</summary>
     event Action<int, int>? Resized;
+    /// <summary>Back went to the phone: the title bar's Back, and with our own picture also a right click or Escape let
+    /// go in it (the agent then checks once that the app is still shown, Streaming.BackCheck).</summary>
     event Action? BackPressed;
     event Action? FitPressed;
     /// <summary>A step was chosen in the picture quality menu (per cent, not the current one): the agent reopens
@@ -174,9 +179,12 @@ public interface INotifier
     /// <summary>An agent message (KiteOS notify-send -a Phone).</summary>
     void Notify(string text);
     /// <summary>A phone notification: sender = app name, icon = app PNG, picture = sender picture PNG or "",
-    /// buttons = up to 3 (index, title). Same key replaces.</summary>
+    /// buttons = up to 3 (index, title). Same key replaces. QUIET: one already in the phone's tray when it connected
+    /// (companion 1.0.44 "earlier"): into the notification centre only, no pop-up and no sound, at WHEN (the
+    /// phone's time, ms since 1970; 0 = unknown).</summary>
     void ShowPhoneNotification(string key, string phoneId, string package, string app, string title, string text,
-        string iconPng, string picturePng, IReadOnlyList<(int Index, string Title)> buttons);
+        string iconPng, string picturePng, IReadOnlyList<(int Index, string Title)> buttons, bool quiet = false,
+        long when = 0);
     void RemovePhoneNotification(string key);
     void RemoveAllPhoneNotifications();
     /// <summary>A click on the body (Open).</summary>

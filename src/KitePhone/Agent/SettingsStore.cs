@@ -26,8 +26,22 @@ internal static class SettingsStore
             Vibrate = B("vibrate", s.Vibrate),
             StartAtSignIn = B("start_at_sign_in", s.StartAtSignIn),
             Active = o["active"] is JsonValue a && a.GetValueKind() == JsonValueKind.String ? a.GetValue<string>() : s.Active,
+            Quality = QualityOf(o["quality"]),
         };
     }
+
+    /// <summary>Settings' Picture quality as saved: one of PhoneSettings.QualityChoices, else 0 (Automatic).</summary>
+    static int QualityOf(JsonNode? node)
+    {
+        if (node is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<int>(out var n) &&
+            Array.IndexOf(PhoneSettings.QualityChoices, n) >= 0)
+            return n;
+        return 0;
+    }
+
+    /// <summary>Settings' Picture quality (KiteOS SetSetting "quality"); null when it is not one of the choices.</summary>
+    public static PhoneSettings? WithQuality(PhoneSettings s, int quality) =>
+        Array.IndexOf(PhoneSettings.QualityChoices, quality) >= 0 ? s with { Quality = quality } : null;
 
     public static void Save(string path, PhoneSettings s) =>
         JsonFiles.Save(path, JsonSerializer.SerializeToNode(s)!);

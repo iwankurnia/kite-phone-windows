@@ -398,6 +398,55 @@ public static class AgentTests
         Assert.False(r.Notifier.Notes.ContainsKey(key));
     }
 
+    // companion 1.0.44: what is already in the phone's tray when it connects comes first, marked "earlier" (owner,
+    // 2026-12-15): quietly into the notification centre, at the phone's own time
+    public static void EarlierNotificationsGoInQuietly()
+    {
+        var r = Connected();
+        var a = r.Agent;
+        a.OnEvent("aq1serial", """{"type":"posted","key":"k1","package":"com.whatsapp","app":"WhatsApp","title":"Ann","text":"Hi","when":1765800000000,"earlier":true}""");
+        var key = PhoneAgent.NoteKey("aq1serial", "k1");
+        Assert.Equal((true, 1765800000000L), r.Notifier.How[key]);
+        // a live one pops up as before
+        a.OnEvent("aq1serial", """{"type":"posted","key":"k2","package":"com.whatsapp","app":"WhatsApp","title":"Bob","text":"Yo","when":1765800001000}""");
+        Assert.False(r.Notifier.How[PhoneAgent.NoteKey("aq1serial", "k2")].Quiet);
+        // the stream opened again (a reconnect): the same one again replaces it, it is not a second one
+        a.OnEvent("aq1serial", """{"type":"posted","key":"k1","package":"com.whatsapp","app":"WhatsApp","title":"Ann","text":"Hi","when":1765800000000,"earlier":true}""");
+        Assert.Equal(2, r.Notifier.Notes.Count);
+        Assert.Equal(2, a.State.Phones[0].Notes["com.whatsapp"]);
+    }
+
+    // a red badge on the Apps tab's tiles (owner, 2026-12-15): the notifications shown here now, per app
+    public static void BadgesCountTheNotificationsShown()
+    {
+        var r = Connected();
+        var a = r.Agent;
+        a.Start();              // the toasts' events (dismissed here) are followed from Start
+        var changed = 0;
+        a.Changed += () => changed++;
+        Assert.Equal(0, a.State.Phones[0].Notes.Count);
+        a.OnEvent("aq1serial", """{"type":"posted","key":"k1","package":"com.whatsapp","app":"WhatsApp","title":"Ann"}""");
+        a.OnEvent("aq1serial", """{"type":"posted","key":"k2","package":"com.whatsapp","app":"WhatsApp","title":"Bob"}""");
+        a.OnEvent("aq1serial", """{"type":"posted","key":"k3","package":"com.google.android.gm","app":"Gmail","title":"Mail"}""");
+        Assert.True(changed >= 3, "Changed when one comes");
+        var notes = a.State.Phones[0].Notes;
+        Assert.Equal(2, notes["com.whatsapp"]);
+        Assert.Equal(1, notes["com.google.android.gm"]);
+        // an update of one already shown: the same count, nothing to redraw
+        changed = 0;
+        a.OnEvent("aq1serial", """{"type":"posted","key":"k1","package":"com.whatsapp","app":"WhatsApp","title":"Ann","text":"again"}""");
+        Assert.Equal(0, changed);
+        // gone on the phone, or dismissed here: counted no more
+        a.OnEvent("aq1serial", """{"type":"removed","key":"k2"}""");
+        Assert.Equal(1, a.State.Phones[0].Notes["com.whatsapp"]);
+        r.Notifier.Dismiss(PhoneAgent.NoteKey("aq1serial", "k3"));
+        Assert.False(a.State.Phones[0].Notes.ContainsKey("com.google.android.gm"));
+        Assert.True(changed >= 2);
+        // notifications switched off: none left
+        a.SetSetting("notifications", false);
+        Assert.Equal(0, a.State.Phones[0].Notes.Count);
+    }
+
     public static void RemoteAdbServerIsLeftAlone()
     {
         // KiteOS: with ADB_SERVER_SOCKET set the agent never kills the server (it is someone else's)

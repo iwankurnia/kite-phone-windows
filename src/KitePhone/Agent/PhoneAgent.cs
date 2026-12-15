@@ -330,6 +330,7 @@ public sealed partial class PhoneAgent : IPhoneAgent
                 Serial = live is { State: "device" } ? live.Serial : "",
                 Refreshing = _refreshing.Contains(pid), Active = pid == active,
                 Wallpaper = File.Exists(wallpaper) ? wallpaper : "",
+                Notes = NoteCounts(pid),
             });
         }
         return new AgentState
@@ -402,6 +403,16 @@ public sealed partial class PhoneAgent : IPhoneAgent
                 SetAutostart(value && Reg.Count > 0);
                 break;
         }
+        Changed_();
+    }
+
+    /// <summary>KiteOS m_SetSetting "quality": the windows opened from now on (open ones keep theirs).</summary>
+    public void SetQuality(int quality)
+    {
+        Touch();
+        var next = SettingsStore.WithQuality(_settings, quality) ?? throw new PhoneError("BadSetting",
+            "Picture quality is 0 (Automatic) or one of " + string.Join(", ", KitePhone.Stream.ServerArgs.QualitySteps) + ".");
+        SaveSettings(next);
         Changed_();
     }
 

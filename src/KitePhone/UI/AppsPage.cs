@@ -1,6 +1,8 @@
 // The Apps tab (KiteOS kite-phone build_apps' right side, fill_apps): "Apps" stays at the top while the grid
 // scrolls (Start's line and soft shadow once the grid has moved under it), a search box, the rescan (turning
-// while the agent reads the apps), and 48 px tiles; a click opens the app in its own window.
+// while the agent reads the apps), and 48 px tiles; a click opens the app in its own window. A red badge on a
+// tile's icon counts that app's phone notifications shown here (owner, 2026-12-15: PhoneInfo.Notes, which the agent
+// changes when one comes or goes; nothing is polled).
 using System.Windows;
 using KitePhone.Core;
 using System.Windows.Controls;
@@ -22,6 +24,9 @@ internal sealed class AppsPage : UserControl
     PhoneInfo? phone;
     string? look;                       // what the grid shows now (KiteOS apps_look)
     string? appsFor;
+    /// <summary>package -> its tile's badge (the tiles shown now).</summary>
+    readonly Dictionary<string, (Border Badge, TextBlock Count)> badges = [];
+    static readonly Brush BadgeBrush = Freeze(new SolidColorBrush((Color)ColorConverter.ConvertFromString(PhoneNotes.BadgeColour)));
 
     public AppsPage(IPageHost host)
     {
@@ -87,7 +92,26 @@ internal sealed class AppsPage : UserControl
         // the Apps tab's rescan turns while the agent reads the apps
         Ui.Spin((FrameworkElement)again.Content, ph.Refreshing);
         Fill(force: false);
+        ShowBadges();
         if (first && list.Count > 0) scroller.ScrollToTop();
+    }
+
+    /// <summary>KiteOS show_badges: each tile's count of the phone's notifications from its app ("9+" above nine).</summary>
+    void ShowBadges()
+    {
+        var counts = phone?.Notes;
+        foreach (var (package, (badge, text)) in badges)
+        {
+            int n = counts is not null && counts.TryGetValue(package, out var c) ? c : 0;
+            text.Text = PhoneNotes.BadgeText(n);
+            badge.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    static Brush Freeze(Brush b)
+    {
+        b.Freeze();
+        return b;
     }
 
     /// <summary>The icon of a package of the phone in use, for What is playing.</summary>
@@ -105,6 +129,7 @@ internal sealed class AppsPage : UserControl
         if (!force && now == look) return;
         look = now;
         tiles.Children.Clear();
+        badges.Clear();
         if (!connected)
         {
             // no apps while the phone is away (KiteOS, owner 2026-12-07), as in Start
@@ -117,6 +142,7 @@ internal sealed class AppsPage : UserControl
             empty.Text = "No app is called that.";
         empty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var a in shown) tiles.Children.Add(Tile(a));
+        ShowBadges();
     }
 
     Button Tile(AppEntry a)
@@ -128,7 +154,25 @@ internal sealed class AppsPage : UserControl
             Source = Images.Icon(a.Icon, 48, this) ?? Images.GenericPhone,
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-        box.Children.Add(img);
+        // the badge on the icon's top right, standing half out past its corner (KiteOS .kite-phone-badge)
+        var count = new TextBlock
+        {
+            Foreground = Brushes.White, FontWeight = FontWeights.Bold, FontSize = 10,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+        };
+        var badge = new Border
+        {
+            Background = BadgeBrush, CornerRadius = new CornerRadius(8), MinWidth = 16, Height = 16,
+            Padding = new Thickness(3, 0, 3, 0), HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+            Child = count,
+        };
+        var icon = new Grid { Width = 64, HorizontalAlignment = HorizontalAlignment.Center };
+        icon.Children.Add(img);
+        icon.Children.Add(badge);
+        badges[a.Package] = (badge, count);
+        box.Children.Add(icon);
         var name = Ui.Text(a.Label);
         name.TextAlignment = TextAlignment.Center;
         name.HorizontalAlignment = HorizontalAlignment.Center;

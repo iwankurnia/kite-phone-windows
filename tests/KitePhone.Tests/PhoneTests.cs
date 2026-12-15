@@ -109,6 +109,11 @@ public static class PhoneTests
         var e = Companion.ParseEvent(line)!;
         Assert.True(e.Type == "posted" && e.App == "WhatsApp");
         Assert.Seq([new NoteAction(1, "Mark as read")], e.Actions);
+        Assert.False(e.Earlier);
+        // companion 1.0.44: those already in the tray when the stream opens; only a JSON true counts
+        Assert.True(Companion.ParseEvent("""{"type":"posted","key":"k","earlier":true,"when":1765800000000}""") is { Earlier: true, When: 1765800000000 });
+        foreach (var other in new[] { "\"true\"", "1", "false", "null" })
+            Assert.False(Companion.ParseEvent($$"""{"type":"posted","key":"k","earlier":{{other}}}""")!.Earlier, other);
         Assert.True(Companion.ParseEvent("""{"type":"removed","key":"k"}""") is { Type: "removed", Key: "k" });
         Assert.True(Companion.ParseEvent("""{"type":"hello","ringer":"vibrate"}""") is { Type: "hello", Ringer: "vibrate" });
         Assert.True(Companion.ParseEvent("""{"type":"ringer","mode":"loud"}""") is { Type: "ringer", Ringer: null });
@@ -158,7 +163,7 @@ public static class PhoneTests
         Assert.Equal("dark", s[25]);
         Assert.Equal("false", s[26]);
         Assert.Equal("true", Companion.ConnectedArgs(75, "k", dark: true)[26]);
-        Assert.Equal(43, Companion.MinVersion);
+        Assert.Equal(44, Companion.MinVersion);
         Assert.Contains("app_process / org.kiteos.phone.companion.ScreenBridge", Companion.ScreenCommand);
         Assert.Equal(("ready", (string?)null), Companion.ParseScreenLine("READY"));
         Assert.Equal(("dark", (string?)null), Companion.ParseScreenLine("DARK\r"));

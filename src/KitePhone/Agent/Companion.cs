@@ -27,6 +27,9 @@ internal sealed record PhoneEvent(string Type)
     public long When { get; init; }
     public IReadOnlyList<NoteAction> Actions { get; init; } = [];
     public string? Picture { get; init; }
+    /// <summary>Already in the phone's tray when the events stream opened (companion 1.0.44: sent first, newest 24,
+    /// oldest first); shown quietly, into the notification centre only.</summary>
+    public bool Earlier { get; init; }
 }
 
 internal sealed record CompanionMedia(int Total, int Offset, IReadOnlyList<MediaItem> Items);
@@ -45,9 +48,9 @@ internal static partial class Companion
     public const string WallpaperUri = "content://" + Authority + "/wallpaper";
     public const string EventsUri = "content://" + Authority + "/events";
     public const string PackagesUri = "content://" + Authority + "/packages";
-    /// <summary>43 (1.0.43): double tap to wake while dark (ScreenBridge.Taps); 42 (1.0.42): app displays kept from timing out (ScreenBridge); 41 (1.0.41): managed sleep (ScreenBridge, managed_sleep, dark); 40 (1.0.40): low-latency Wi-Fi only over Wi-Fi (wifi_link), one lock; 39 (1.0.39): the real media volume, full while streaming; 38 (1.0.38): the full-volume hold always released; 37 (1.0.37): MEDIA, the media volume in hello and media events; 36 (1.0.36): media volume full while windows are open; 35 (1.0.35): no app-window detection, keys untouched; 34 (1.0.34): DUMP; 33 (1.0.33): pagers, any video element; 32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
+    /// <summary>44 (1.0.44): the notifications already in the tray when the events stream opens ("earlier"); 43 (1.0.43): double tap to wake while dark (ScreenBridge.Taps); 42 (1.0.42): app displays kept from timing out (ScreenBridge); 41 (1.0.41): managed sleep (ScreenBridge, managed_sleep, dark); 40 (1.0.40): low-latency Wi-Fi only over Wi-Fi (wifi_link), one lock; 39 (1.0.39): the real media volume, full while streaming; 38 (1.0.38): the full-volume hold always released; 37 (1.0.37): MEDIA, the media volume in hello and media events; 36 (1.0.36): media volume full while windows are open; 35 (1.0.35): no app-window detection, keys untouched; 34 (1.0.34): DUMP; 33 (1.0.33): pagers, any video element; 32 (1.0.32): FOCUS, wide videos; 31 (1.0.31): also looks every 2 s while streaming (X); 30 (1.0.30): looks again for videos (Shorts); 29 (1.0.29): what the apps shown here are doing (frame keys); 28 (1.0.28): a computer's USB-C cable that charges fast is a computer's; 27: notifications,
     /// clipboard, ringer, photos, packages; 26: the wallpaper, MIRROR; 25: the KiteOS lock, icon bundles.</summary>
-    public const int MinVersion = 43;
+    public const int MinVersion = 44;
     public const string Grant = "android.permission.WRITE_SECURE_SETTINGS";
     public const string SetupActivity = Package + "/.SetupActivity";
     public const string AwakeActivity = Package + "/.AwakeActivity";
@@ -311,6 +314,8 @@ internal static partial class Companion
             When = IsInt(doc["when"], out var when) ? when : 0,
             Actions = actions.Take(3).ToList(),
             Picture = doc["picture"] is JsonValue pic && pic.GetValueKind() == JsonValueKind.String ? pic.GetValue<string>() : null,
+            // only a JSON true counts
+            Earlier = doc["earlier"] is JsonValue earlier && earlier.GetValueKind() == JsonValueKind.True,
         };
     }
 

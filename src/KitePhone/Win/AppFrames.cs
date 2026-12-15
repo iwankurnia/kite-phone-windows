@@ -395,6 +395,13 @@ public sealed partial class AppFrame : IAppFrame
         quality.ToolTip = $"Picture quality: {qualityNow} %";
         ShowKeys(ownKeys.Active);
         own.SizeChanged += (_, _) => ownKeys?.PlaceEditor();
+        // Back from the picture (a right click, Escape) or the title bar: the agent checks the app is still shown
+        var mine = own;
+        own.BackSent += () =>
+        {
+            if (own == mine)
+                BackPressed?.Invoke();
+        };
         own.FirstPicture += () =>
         {
             splashTimer.Stop();
@@ -546,9 +553,8 @@ public sealed partial class AppFrame : IAppFrame
     {
         if (own is not null)
         {
-            own.Back();
+            own.Back();             // BackSent -> BackPressed
             own.FocusPicture();
-            BackPressed?.Invoke();
             return;
         }
         var w = Picture;

@@ -402,6 +402,40 @@ internal static partial class Streaming
         return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
+    // Back at an app's first screen (owner, 2026-12-15: "dont let the app back to blank screen"; KiteOS
+    // client/server.py): Android closes the app, or puts its task behind, and the app's own display is left empty.
+    // A moment after the last Back the agent asks the phone once whether the app still shows there
+    // (AppShownCommand: its displays and their tasks), and if not starts it again on that display (START_APP
+    // without "+", so it is never stopped first): its task comes back, or the app opens at its first screen.
+    public const string AppShownCommand = "dumpsys activity activities | grep -E '^Display #|\\* Task\\{'";
+    /// <summary>Seconds after the last Back before the phone is asked (Android's closing animation first).</summary>
+    public const double BackCheck = 0.7;
+
+    /// <summary>KiteOS app_shown: in `dumpsys activity activities` (or AppShownCommand's lines), does PACKAGE have a
+    /// visible task on DISPLAY_ID? False when that display lists none (the app closed) or only hidden ones (its task
+    /// put behind).</summary>
+    public static bool AppShown(string? text, int displayId, string package)
+    {
+        bool mine = false;
+        var tag = $"Display #{displayId.ToString(CultureInfo.InvariantCulture)} ";
+        foreach (var raw in (text ?? "").Split('\n'))
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.StartsWith("Display #", StringComparison.Ordinal))
+                mine = line.StartsWith(tag, StringComparison.Ordinal);
+            else if (mine && line.Contains("* Task{", StringComparison.Ordinal))
+            {
+                var cut = line.IndexOf("visibleRequested", StringComparison.Ordinal);
+                if (!(cut < 0 ? line : line[..cut]).Contains("visible=true", StringComparison.Ordinal))
+                    continue;
+                if (line.Contains($":{package} ", StringComparison.Ordinal) || line.Contains($"={package}/", StringComparison.Ordinal) ||
+                    line.Contains($":{package}}}", StringComparison.Ordinal))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>KiteOS sessions.close_task_command: takes PACKAGE's tasks off the phone's recent apps, unless the
     /// phone's own screen shows that app (EVEN_IN_USE: it is there only because KiteOS handed it over).</summary>
     public static string CloseTaskCommand(string package, bool evenInUse = false)

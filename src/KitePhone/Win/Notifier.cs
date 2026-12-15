@@ -9,6 +9,10 @@
 // KiteOS "press-<index>"). The same key replaces (Tag/Group from a hash of the key). Dismissed by the
 // person (UserCanceled, KiteOS reason 2) closes it on the phone; timed out or hidden does not.
 //
+// One already in the phone's tray when it connected (companion 1.0.44 "earlier", owner 2026-12-15) goes quietly
+// into the notification centre: SuppressPopup, silent audio, and the phone's own time as the displayTimestamp.
+// A reconnect sends those again: the same key replaces the toast already there, so none shows twice.
+//
 // Clicks come back through the toast object's own Activated event while this process runs (there is no
 // COM activator: a toast clicked in the notification centre after KiteOS Phone ended does nothing), so the
 // phone's toasts left from an earlier run are cleared at start.
@@ -95,7 +99,8 @@ public sealed class Notifier : INotifier
     }
 
     public void ShowPhoneNotification(string key, string phoneId, string package, string app, string title,
-        string text, string iconPng, string picturePng, IReadOnlyList<(int Index, string Title)> buttons)
+        string text, string iconPng, string picturePng, IReadOnlyList<(int Index, string Title)> buttons,
+        bool quiet = false, long when = 0)
     {
         if (!Ensure() || string.IsNullOrEmpty(key))
             return;
@@ -107,6 +112,8 @@ public sealed class Notifier : INotifier
             w.WriteStartElement("toast");
             w.WriteAttributeString("launch", "open|" + key);
             w.WriteAttributeString("activationType", "foreground");
+            if (quiet && PhoneNotes.DisplayTimestamp(when, DateTimeOffset.UtcNow) is { } stamp)
+                w.WriteAttributeString("displayTimestamp", stamp);
             w.WriteStartElement("visual");
             w.WriteStartElement("binding");
             w.WriteAttributeString("template", "ToastGeneric");
@@ -129,6 +136,12 @@ public sealed class Notifier : INotifier
             }
             w.WriteEndElement();
             w.WriteEndElement();
+            if (quiet)
+            {
+                w.WriteStartElement("audio");
+                w.WriteAttributeString("silent", "true");
+                w.WriteEndElement();
+            }
             var list = buttons.Where(b => !string.IsNullOrWhiteSpace(b.Title)).Take(3).ToList();
             if (list.Count > 0)
             {
@@ -147,7 +160,8 @@ public sealed class Notifier : INotifier
         });
 
         Forget(key);
-        var toast = new ToastNotification(xml) { Tag = TagOf(key), Group = PhoneGroup };
+        // quiet: straight into the notification centre, no pop-up
+        var toast = new ToastNotification(xml) { Tag = TagOf(key), Group = PhoneGroup, SuppressPopup = quiet };
         toast.Activated += (_, args) =>
         {
             var a = (args as ToastActivatedEventArgs)?.Arguments ?? "";

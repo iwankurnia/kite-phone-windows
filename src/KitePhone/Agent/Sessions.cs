@@ -169,7 +169,7 @@ public sealed partial class PhoneAgent
             screen = (0, 0, 1.0);
         }
         var scale = screen.Scale > 0 ? screen.Scale : 1.0;
-        s.Quality ??= KitePhone.Stream.ServerArgs.QualityFor(scale);
+        s.Quality ??= KitePhone.Stream.ServerArgs.QualityFor(scale, _settings.Quality);
         double? room = screen.Height > 0 ? screen.Height / scale : null;
         var (size, window) = Streaming.NewDisplay(Reg.Get(s.PhoneId)?.Screen, scale, room, follow,
             Streaming.TitleRoomWindows);
@@ -211,6 +211,7 @@ public sealed partial class PhoneAgent
             EndSession(s);
         };
         frame.QualityChosen += q => ChooseQuality(s, q);
+        frame.BackPressed += () => BackCheckSoon(s);
         frame.FitPressed += () =>
         {
             try
@@ -238,11 +239,60 @@ public sealed partial class PhoneAgent
         EndSession(s);
     }
 
+    /// <summary>KiteOS back_check_soon: Back at the app's first screen must not leave the window empty (owner,
+    /// 2026-12-15). Looked at once, BackCheck s after the last Back (Android's closing animation first); nothing runs
+    /// otherwise. Our own picture only: scrcpy.exe's window (KITE_PHONE_SCRCPY=1) has no control channel to start the
+    /// app again on its display.</summary>
+    void BackCheckSoon(Session s)
+    {
+        if (s.Package == Streaming.Screen || s.Closing || !Rt.OwnPicture)
+            return;
+        if (s.BackTimer != 0)
+            Rt.Cancel(s.BackTimer);
+        s.BackTimer = Later(Streaming.BackCheck, () =>
+        {
+            s.BackTimer = 0;
+            CheckAfterBack(s);
+            return false;
+        });
+    }
+
+    /// <summary>KiteOS check_after_back: one adb call; the app gone from its display, it is started again there
+    /// (START_APP without "+": never stopped first), so the window never stays empty. When it cannot be told (no
+    /// display known yet, adb failed), nothing is done.</summary>
+    void CheckAfterBack(Session s)
+    {
+        if (s.BackChecking || s.Closing || s.Proc is not KitePhone.Stream.IPhoneStream stream || s.DisplayId is not { } display ||
+            _sessions.GetValueOrDefault((s.PhoneId, s.Package)) != s || SerialOf(s.PhoneId) is not { } serial)
+            return;
+        s.BackChecking = true;
+        var package = s.Package;
+        Rt.Background(() =>
+        {
+            var r = Adb.Shell(serial, 10, Streaming.AppShownCommand);
+            var gone = r.Ok && r.Out.Contains("Display #", StringComparison.Ordinal) &&
+                       !Streaming.AppShown(r.Out, display, package);
+            Rt.Post(() =>
+            {
+                s.BackChecking = false;
+                if (!gone || s.Closing || !ReferenceEquals(s.Proc, stream) || _sessions.GetValueOrDefault((s.PhoneId, s.Package)) != s)
+                    return;
+                AgentLog.Write($"{package}: it left its display after Back: started again");
+                stream.Send(KitePhone.Stream.ControlMessage.Start(package));
+            });
+        });
+    }
+
     void CloseFrame(Session s)
     {
         var f = s.Frame;
         s.Frame = null;
         Rt.Cancel(s.LookTimer);
+        if (s.BackTimer != 0)
+        {
+            Rt.Cancel(s.BackTimer);
+            s.BackTimer = 0;
+        }
         if (f is null || s.FrameGone)
             return;
         try
@@ -364,6 +414,7 @@ public sealed partial class PhoneAgent
         s.Proc = me;
         s.Started = Rt.Now;
         s.Log = "";
+        s.DisplayId = null;             // the new server says its display again
         s.Window = IntPtr.Zero;
         Rt.Cancel(s.LookTimer);
         if (own && me is KitePhone.Stream.IPhoneStream stream)

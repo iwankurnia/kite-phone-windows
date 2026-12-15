@@ -53,13 +53,13 @@ internal sealed class FakeFrame(string appId) : IAppFrame
     }
 
     public void PressFit() => FitPressed?.Invoke();
+    public void PressBack() => BackPressed?.Invoke();
     public void ChooseQuality(int quality) => QualityChosen?.Invoke(quality);
 
     // the agent ignores these; raised so the compiler sees them used
     public void Nudge()
     {
         Resized?.Invoke(1, 1);
-        BackPressed?.Invoke();
         ScrollKey?.Invoke(true);
     }
 }
@@ -81,6 +81,10 @@ internal sealed class FakeNotifier : INotifier
 {
     public readonly List<string> Toasts = [];
     public readonly Dictionary<string, (string Phone, string Title, string Text, int Buttons)> Notes = [];
+    /// <summary>key -> (quiet, when) as last shown.</summary>
+    public readonly Dictionary<string, (bool Quiet, long When)> How = [];
+    /// <summary>Every show, in order (a replaced one counts again).</summary>
+    public int Shows;
     public bool Quiet = false;
 
     public void Notify(string text)
@@ -91,8 +95,13 @@ internal sealed class FakeNotifier : INotifier
     }
 
     public void ShowPhoneNotification(string key, string phoneId, string package, string app, string title, string text,
-        string iconPng, string picturePng, IReadOnlyList<(int Index, string Title)> buttons) =>
+        string iconPng, string picturePng, IReadOnlyList<(int Index, string Title)> buttons, bool quiet = false,
+        long when = 0)
+    {
         Notes[key] = (phoneId, title, text, buttons.Count);
+        How[key] = (quiet, when);
+        Shows++;
+    }
 
     public void RemovePhoneNotification(string key) => Notes.Remove(key);
     public void RemoveAllPhoneNotifications() => Notes.Clear();

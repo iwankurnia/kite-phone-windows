@@ -33,6 +33,7 @@ public static class Cli
                                                button; that window only)
           set SETTING on|off                   screen-off, sound, prefer-cable, link, notifications,
                                                clipboard, vibrate, start-at-sign-in
+          set picture-quality auto|PER-CENT    what app windows open at: auto, 100, 90, 80, 70, 60 or 50
           show                                 the Phone window
           start                                start KiteOS Phone in the tray if a phone is paired
           quit                                 quit KiteOS Phone (its windows close, adb stops); returns
@@ -186,6 +187,11 @@ public static class Cli
                 pipe.Call("QualityMenu", phone, pkg);
                 return 0;
             }
+            case "set" when rest.Length >= 1 && rest[0] == "picture-quality":
+                if (rest.Length != 2 || ParseQuality(rest[1]) is not { } quality)
+                    throw new CliError("KitePhone.exe set picture-quality auto|100|90|80|70|60|50", 2);
+                pipe.Call("SetQuality", quality);
+                return 0;
             case "set":
                 if (rest.Length != 2 || !Settings.TryGetValue(rest[0], out var name) || rest[1] is not ("on" or "off"))
                     throw new CliError("KitePhone.exe set " + string.Join('|', Settings.Keys) + " on|off", 2);
@@ -208,6 +214,16 @@ public static class Cli
             try { pipe.Call("Notify", e.Message); } catch (CliError) { }
             throw;
         }
+    }
+
+    /// <summary>`set picture-quality` WORD: "auto" -> 0 (Automatic), "80" or "80%" -> 80; null for anything else.</summary>
+    internal static int? ParseQuality(string word)
+    {
+        word = word.Trim().TrimEnd('%').Trim().ToLowerInvariant();
+        if (word is "auto" or "automatic")
+            return 0;
+        return int.TryParse(word, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var q) &&
+               q > 0 && Array.IndexOf(PhoneSettings.QualityChoices, q) >= 0 ? q : null;
     }
 
     /// <summary>"KiteOS.Phone.&lt;id&gt;.&lt;pkg&gt;" or KiteOS's "phone.&lt;id&gt;.&lt;pkg&gt;" -> (id, pkg).</summary>

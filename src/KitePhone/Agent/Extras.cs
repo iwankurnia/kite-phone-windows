@@ -1,5 +1,8 @@
 // What the phone shares beyond its apps' windows (KiteOS kitephone/extras.py, PhoneExtras): its notifications as
 // Windows toasts (INotifier), the clipboard both ways (IClipboardHost), and ring/vibrate/silent.
+// Notifications already in the phone's tray when it connects (companion 1.0.44+, "earlier"; owner, 2026-12-15) go
+// quietly into Windows' notification centre with the phone's own time: no pop-ups, no sound. Those shown here now
+// are counted per app for the Phone app's badges (PhoneInfo.Notes): Changed when one comes or goes, no timer.
 // Battery: all of it waits for events. While the phone is connected there is one idle `adb exec-out` for the
 // companion's events, one idle `adb shell` with the clipboard bridge (with "clipboard" on) and one with ScreenBridge
 // (managed sleep, while the companion's service is on); Windows' clipboard listener replaces wl-paste --watch.
@@ -178,7 +181,7 @@ public sealed partial class PhoneAgent
         {
             _notifier.ShowPhoneNotification(key, phoneId, ev.Package, ev.App, summary, ev.Text,
                 icon.Length > 0 && File.Exists(icon) ? icon : "", picture ?? "",
-                ev.Actions.Select(a => (a.Index, a.Title)).ToList());
+                ev.Actions.Select(a => (a.Index, a.Title)).ToList(), quiet: ev.Earlier, when: ev.When);
         }
         catch (Exception e)
         {
@@ -186,13 +189,20 @@ public sealed partial class PhoneAgent
             return;
         }
         _notes[(phoneId, ev.Key)] = key;
-        if (_noteInfo.TryGetValue(key, out var old) && old.Picture is { } oldPicture && oldPicture != picture)
+        var had = _noteInfo.TryGetValue(key, out var old);
+        if (had && old!.Picture is { } oldPicture && oldPicture != picture)
             TryDelete(oldPicture);
         _noteInfo.Remove(key);
         _noteInfo[key] = new NoteInfo(phoneId, ev.Key, ev.Package, picture);
         while (_noteInfo.Count > NotesKept)
             ForgetNote(_noteInfo.GetAt(0).Key);
+        if (!had || old!.Package != ev.Package)
+            Changed_();         // a badge in the Phone app's Apps tab
     }
+
+    /// <summary>{package: its notifications shown here now} for PHONE (the Apps tab's badges).</summary>
+    internal Dictionary<string, int> NoteCounts(string phoneId) =>
+        PhoneNotes.Counts(_noteInfo.Values.Select(n => (n.Phone, n.Package)), phoneId);
 
     /// <summary>The sender's picture (a contact's photo) as a file the toast can show.</summary>
     string? NotePicture(string key, PhoneEvent ev)
@@ -233,6 +243,7 @@ public sealed partial class PhoneAgent
     {
         if (!_noteInfo.Remove(key, out var info))
             return null;
+        Changed_();             // its badge
         if (_notes.GetValueOrDefault((info.Phone, info.Key)) == key)
             _notes.Remove((info.Phone, info.Key));
         if (info.Picture is not null)

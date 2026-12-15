@@ -16,6 +16,7 @@ internal sealed class SettingsPage : UserControl
     readonly CheckBox cable = Ui.Switch("Use the cable when it is plugged in");
     readonly CheckBox screenOff = Ui.Switch("Turn off the phone's screen");
     readonly CheckBox sound = Ui.Switch("Play the phone's sound here");
+    readonly ComboBox quality = new() { MinWidth = Ui.Px(140) };
     readonly CheckBox notes = Ui.Switch("Phone notifications");
     readonly CheckBox clip = Ui.Switch("Share the clipboard");
     readonly CheckBox vibrate = Ui.Switch("Vibrate while connected");
@@ -64,6 +65,17 @@ internal sealed class SettingsPage : UserControl
         openCard.Add(new RowView("Turn off the phone's screen", "Its own screen stays dark while its apps are open here. " +
             "The phone is kept awake either way, so the windows do not go black.", null, screenOff));
         openCard.Add(new RowView("Play the phone's sound here", "Takes effect for apps opened after the change.", null, sound));
+        // each app window opens at this (owner, 2026-12-15); the title bar's quality button still changes one window
+        foreach (var q in PhoneSettings.QualityChoices)
+            quality.Items.Add(new ComboBoxItem { Content = q == 0 ? "Automatic" : $"{q} %", Tag = q });
+        Ui.AutomationName(quality, "Picture quality");
+        quality.SelectionChanged += (_, _) =>
+        {
+            if (!updating && quality.SelectedItem is ComboBoxItem { Tag: int q })
+                win.Call(() => win.Agent.SetQuality(q));
+        };
+        openCard.Add(new RowView("Picture quality", "What app windows open at. Lower is lighter on the battery. The " +
+            "quality button in a window's title bar changes that window only.", null, quality));
 
         // Shared with this computer
         var shareCard = new CardList();
@@ -138,6 +150,9 @@ internal sealed class SettingsPage : UserControl
         clip.IsChecked = conf.Clipboard;
         vibrate.IsChecked = conf.Vibrate;
         signIn.IsChecked = conf.StartAtSignIn;
+        // a value that is not one of the choices shows as Automatic (the agent opens windows at that too)
+        quality.SelectedItem = quality.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag is int q && q == conf.Quality)
+                               ?? quality.Items[0];
         updating = false;
         string text;
         if (ph.Connected && ph.Wifi)

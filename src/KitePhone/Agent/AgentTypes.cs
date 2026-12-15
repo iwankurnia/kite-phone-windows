@@ -39,8 +39,11 @@ internal sealed class Session(string phoneId, string package, string label, stri
     public int ClientHeight { get; set; }
     /// <summary>The frame went away by the person's hand: it is not closed again.</summary>
     public bool FrameGone { get; set; }
-    /// <summary>scrcpy's display on the phone ("New display: ... (id=N)"), for the Back fallback.</summary>
+    /// <summary>scrcpy's display on the phone ("New display: ... (id=N)"): where the app should show (the Back check).</summary>
     public int? DisplayId { get; set; }
+    /// <summary>The one look after the last Back (Streaming.BackCheck), and whether it is asking the phone now.</summary>
+    public long BackTimer { get; set; }
+    public bool BackChecking { get; set; }
     /// <summary>scrcpy's --new-display value and, at the phone's own size, the window (KiteOS new_display).</summary>
     public string DisplayArg { get; set; } = "";
     public (int W, int H)? WindowArg { get; set; }

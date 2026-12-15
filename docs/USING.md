@@ -65,7 +65,9 @@ KitePhone help                    # every command
   A window with the app's icon opens at once and gives way to the app when the phone has started it.
   Closing the window closes the app on the phone too (it leaves the phone's recent apps), unless the phone's
   own screen is showing it.
-- **An app's window** has Android's **Back** at the left of its title bar. While the app shows a video
+- **An app's window** has Android's **Back** at the left of its title bar (a right click in the picture is Back
+  too). Back at the app's first screen no longer leaves the window empty: a moment later KiteOS Phone asks the
+  phone once whether the app still shows there, and if not opens it again in its window. While the app shows a video
   (a player such as YouTube's, or a video filling the window as in TikTok, Reels and Shorts), **Up and Down**
   swipe to the previous or next video, **Space** plays and pauses, and **Left and Right** rewind and go
   forward. Everywhere else these keys are the app's, and always while you type in a text field.
@@ -77,9 +79,9 @@ KitePhone help                    # every command
 - **Picture quality:** the gauge button (left of the keyboard button) opens a menu of steps, 100 % to 50 %. The
   phone then draws that share of the window's pixels and Windows scales the picture up: the layout stays the
   same, the picture gets softer and the phone and Wi-Fi carry less. The app reopens at the step you chose (about
-  a second). It is for that window only: every app opens at **80 %** again next time (100 % on a screen at 100 %
-  scale, where 80 % would be under one pixel a point). `KitePhone quality APP-ID` opens the same menu. Not in
-  scrcpy's windows (`KITE_PHONE_SCRCPY=1`).
+  a second). It is for that window only: every app opens at **Picture quality** in Phone settings next time
+  (**Automatic**: 80 %, or 100 % on a screen at 100 % scale, where 80 % would be under one pixel a point).
+  `KitePhone quality APP-ID` opens the same menu. Not in scrcpy's windows (`KITE_PHONE_SCRCPY=1`).
 - **The phone's own screen:** click the phone in the Phone app (it shows your wallpaper) or choose **Phone screen**
   in Start: its whole screen in a window. A locked phone shows its lock screen there, and you can unlock it
   in the window while the phone itself stays dark; closing the window locks it again.
@@ -97,7 +99,11 @@ KitePhone help                    # every command
 - **Notifications:** the phone's notifications come up here while it is connected, with the sender's picture or
   the app's icon. A click opens the app here; buttons that need no typing (such as *Mark as read*) work from
   here; closing one here closes it on the phone too, and one gone on the phone goes here too. Ongoing ones
-  (music, downloads, calls) and silent ones are left on the phone.
+  (music, downloads, calls) and silent ones are left on the phone. Those already on the phone when it connects
+  go quietly into Windows' notification centre with the time the phone got them: no pop-ups and no sound
+  (companion 1.0.44 or newer). A reconnect does not add them twice.
+- **Badges:** in the Phone app's Apps tab a red number on an app's icon counts its notifications shown here
+  ("9+" over nine); it goes down as they are opened on the phone, dismissed here or cleared there.
 - **Clipboard:** text copied on the phone can be pasted here, and text copied here can be pasted on the phone.
   A password manager's copies stay on this computer. Text only.
 - **Ring, Vibrate, Mute** under the phone in the Phone app sets the phone's ringer (Mute is Android's own mute,
@@ -148,6 +154,9 @@ Open **KiteOS Phone** and click **Phone settings**.
   [When the phone is locked](#when-the-phone-is-locked)), and this matters only before its setup is finished.
 - **Play the phone's sound here:** the phone's sound plays here for the whole connection. Turn it off to keep
   the sound on the phone. From a terminal: `KitePhone set sound off`.
+- **Picture quality:** what every app window opens at: **Automatic** (80 %, 100 % on a screen at 100 % scale)
+  or 100 % down to 50 %. Lower is lighter on the phone's battery and the Wi-Fi. A window's own quality button
+  still changes that window only. From a terminal: `KitePhone set picture-quality 70` (or `auto`).
 - **Shared with this computer:** **Phone notifications**, **Share the clipboard** and **Vibrate while
   connected** (all on at first). Phone notifications needs the companion's notification access on the phone,
   which KiteOS Phone gives it over adb (and takes back when you switch this off).
@@ -195,4 +204,10 @@ would stay empty. KiteOS Phone tells you when that is the case.
   own port, 5039, so Wi-Fi phones are not disturbed).
 - The phone's power button puts it to sleep, and the windows go black until you wake it.
 - Notifications that arrived while KiteOS Phone was not running cannot be acted on from Windows' notification
-  centre after it starts again; they are cleared when it starts.
+  centre after it starts again; they are cleared when it starts (and those still on the phone come back quietly
+  when it connects).
+- Windows does not always tell KiteOS Phone when a phone notification is cleared in its notification centre
+  (closing a pop-up is told): one cleared there may stay on the phone, and in its app's badge, until it goes
+  from the phone.
+- Back's check (that the app still shows) works in KiteOS Phone's own windows, not in scrcpy's
+  (`KITE_PHONE_SCRCPY=1`).

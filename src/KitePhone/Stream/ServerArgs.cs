@@ -136,7 +136,7 @@ public static class ServerArgs
 
     /// <summary>A window's picture quality, chosen from its title bar's quality button (KiteOS QUALITY_STEPS, owner
     /// 2026-12-14: "the % quality like in the kiteos"): the share of the window's pixels the phone draws, for that
-    /// window only. Every window opens at DefaultQuality again (QualityFor).</summary>
+    /// window only. Every window opens at Settings' Picture quality, or with Automatic at DefaultQuality (QualityFor).</summary>
     public static readonly int[] QualitySteps = [100, 90, 80, 70, 60, 50];
     public const int DefaultQuality = 80;
 
@@ -148,8 +148,14 @@ public static class ServerArgs
 
     /// <summary>KiteOS default_quality: a window's quality when it opens on a screen at SCALE (1.0 = 96 dpi):
     /// DefaultQuality, or the next step up that still draws one pixel a point (100 on a screen at 1x).</summary>
-    public static int QualityFor(double scale)
+    public static int QualityFor(double scale) => QualityFor(scale, 0);
+
+    /// <summary>KiteOS default_quality(scale, chosen): CHOSEN when it is a step (Settings' Picture quality), else as
+    /// QualityFor(SCALE) (Automatic, 0).</summary>
+    public static int QualityFor(double scale, int chosen)
     {
+        if (IsQualityStep(chosen))
+            return chosen;
         scale = Math.Min(Math.Max(scale <= 0 ? 1.0 : scale, 1.0), 4.0);
         foreach (var q in QualitySteps.Where(q => q >= DefaultQuality).OrderBy(q => q))
             if (scale * q / 100.0 >= 1.0 - 1e-9)

@@ -209,6 +209,51 @@ public static class CoreTests
         Assert.True(SettingsStore.With(new PhoneSettings(), "start_at_sign_in", false) is { StartAtSignIn: false });
     }
 
+    // Settings' Picture quality (owner, 2026-12-15): Automatic (0) or a step; anything else falls back to Automatic
+    public static void PictureQualitySetting()
+    {
+        var path = Path.Combine(Temp.Dir(), "settings.json");
+        Assert.Equal(0, SettingsStore.Load(path).Quality);
+        SettingsStore.Save(path, new PhoneSettings { Quality = 60 });
+        Assert.Equal(60, SettingsStore.Load(path).Quality);
+        Assert.Equal(60, System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!["quality"]!.GetValue<int>());
+        foreach (var bad in new[] { "65", "\"80\"", "80.5", "true", "-1", "1000" })
+        {
+            File.WriteAllText(path, $$"""{"sound": false, "quality": {{bad}}}""");
+            var s = SettingsStore.Load(path);
+            Assert.Equal(0, s.Quality, bad);
+            Assert.False(s.Sound, bad);         // the rest is still read
+        }
+        Assert.Seq([0, 100, 90, 80, 70, 60, 50], PhoneSettings.QualityChoices);
+        Assert.True(SettingsStore.WithQuality(new PhoneSettings(), 70) is { Quality: 70 });
+        Assert.True(SettingsStore.WithQuality(new PhoneSettings { Quality = 70 }, 0) is { Quality: 0 });
+        Assert.Null(SettingsStore.WithQuality(new PhoneSettings(), 75));
+        Assert.Equal(0, Cli.ParseQuality("auto"));
+        Assert.Equal(90, Cli.ParseQuality("90"));
+        Assert.Equal(50, Cli.ParseQuality("50%"));
+        foreach (var bad in new[] { "0", "85", "", "high", "-80" })
+            Assert.Null(Cli.ParseQuality(bad), bad);
+    }
+
+    // the Apps tab's badges and the quiet notifications' time (KiteOS sessions.note_counts / badge_text)
+    public static void NoteBadgesAndTimes()
+    {
+        Assert.Seq(["", "1", "9", "9+", "9+"], new[] { 0, 1, 9, 10, 52 }.Select(PhoneNotes.BadgeText));
+        Assert.Equal("", PhoneNotes.BadgeText(-1));
+        var counts = PhoneNotes.Counts([("aq1", "com.whatsapp"), ("aq1", "com.whatsapp"), ("aq1", "com.google.android.gm"),
+            ("other", "org.telegram"), ("aq1", "")], "aq1");
+        Assert.Equal(2, counts.Count);
+        Assert.Equal(2, counts["com.whatsapp"]);
+        Assert.Equal(1, counts["com.google.android.gm"]);
+        Assert.Equal(0, PhoneNotes.Counts([], "aq1").Count);
+        var now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal("2026-12-15T11:00:00Z", PhoneNotes.DisplayTimestamp(now.AddHours(-1).ToUnixTimeMilliseconds(), now));
+        Assert.Null(PhoneNotes.DisplayTimestamp(0, now));                                        // not said
+        Assert.Null(PhoneNotes.DisplayTimestamp(now.AddDays(1).ToUnixTimeMilliseconds(), now));  // a clock that is off
+        Assert.Null(PhoneNotes.DisplayTimestamp(1000, now));                                     // 1970
+        Assert.Null(PhoneNotes.DisplayTimestamp(long.MaxValue, now));
+    }
+
     public static void FitIsRememberedPerApp()
     {
         var path = Path.Combine(Temp.Dir(), "phone-fit.txt");

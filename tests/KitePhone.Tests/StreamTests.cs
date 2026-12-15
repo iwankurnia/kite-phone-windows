@@ -2,6 +2,7 @@
 // arguments read back from scrcpy.exe's, key codes, tuned touchpad scrolling, and the agent's own-picture path.
 using KitePhone.Agent;
 using KitePhone.Core;
+using KitePhone.Fakes;
 using KitePhone.Stream;
 
 namespace KitePhone.Tests;
@@ -252,6 +253,154 @@ public static class StreamTests
         Assert.Equal(0.8, r.Rt.Streams[2].Request.Share);
         // no menu for an app that is not open
         Assert.Throws<PhoneError>(() => a.QualityMenu("aq1serial", "com.other.app"));
+    }
+
+    // Settings' Picture quality (owner, 2026-12-15): every window opens at it; a window's own menu still changes it alone
+    public static void WindowsOpenAtTheChosenQuality()
+    {
+        Assert.Equal(60, ServerArgs.QualityFor(1.5, 60));
+        Assert.Equal(100, ServerArgs.QualityFor(1.5, 100));
+        Assert.Equal(80, ServerArgs.QualityFor(1.5, 0));         // Automatic
+        Assert.Equal(100, ServerArgs.QualityFor(1.0, 0));
+        Assert.Equal(80, ServerArgs.QualityFor(2.0, 65));        // not a step: Automatic
+        var r = new Rig();
+        r.Rt.Own = true;
+        r.Frames.ScreenSize = (2880, 1720, 1.5);
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev("AQ1")]);
+        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp")], "scrcpy");
+        Assert.Equal("BadSetting", Assert.Throws<PhoneError>(() => a.SetQuality(65)).Name);
+        a.SetQuality(60);
+        Assert.Equal(60, a.State.Settings.Quality);
+        Assert.Equal(60, SettingsStore.Load(r.Places.SettingsFile).Quality);
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(60, r.Frames.Opened[0].Quality);
+        Assert.Equal(0.6, r.Rt.Streams[0].Request.Share);
+        // the window's own menu: that window only
+        r.Frames.Frames[0].ChooseQuality(90);
+        r.Rt.Children.OfType<FakeStream>().First().End(0);
+        Assert.Equal(90, r.Frames.Opened[1].Quality);
+        Assert.Equal(60, a.State.Settings.Quality);
+        // back to Automatic: 80 % on this screen
+        a.SetQuality(0);
+        r.Frames.Frames[1].UserCloses();
+        r.Rt.Children.OfType<FakeStream>().Last().End(0);
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(80, r.Frames.Opened[2].Quality);
+    }
+
+    // Back at an app's first screen must not leave its window empty (owner, 2026-12-15). The lines as Android 17
+    // (AQUOS sense10) lists them (KiteOS test_phone_client.py SHOWN).
+    const string Shown = """
+        Display #62 (activities from top to bottom):
+          * Task{2a5ca40 #546 type=standard A=10378:jp.naver.line.android U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
+        Display #0 (activities from top to bottom):
+          * Task{b296143 #1 type=home U=0 visible=true visibleRequested=false mode=fullscreen translucent=false sz=1}
+            * Task{3344528 #403 type=home I=jp.co.sharp.android.launcher3/.uioverrides.QuickstepLauncher U=0 rootTaskId=1 visible=true visibleRequested=false mode=fullscreen translucent=false sz=1}
+          * Task{aa4e14a #530 type=standard A=10361:com.microsoft.teams U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+
+        """;
+
+    public static void AppShownOnItsOwnDisplay()
+    {
+        Assert.Equal(62, Streaming.NewDisplayId("[server] INFO: New display: 1080x2400/420 (id=62)"));
+        Assert.True(Streaming.AppShown(Shown, 62, "jp.naver.line.android"));
+        Assert.True(Streaming.AppShown(Shown.Replace("\n", "\r\n"), 62, "jp.naver.line.android"));
+        // put behind (Android 12+ at a launcher task's root): listed, not visible
+        var behind = Shown.Replace("visible=true visibleRequested=true", "visible=false visibleRequested=false");
+        Assert.False(Streaming.AppShown(behind, 62, "jp.naver.line.android"));
+        // closed: the display lists no task
+        var closed = Shown.Replace(Shown.Split('\n')[1] + "\n", "");
+        Assert.False(Streaming.AppShown(closed, 62, "jp.naver.line.android"));
+        // another display's tasks, or another app's, do not count
+        Assert.False(Streaming.AppShown(Shown, 0, "jp.naver.line.android"));
+        Assert.False(Streaming.AppShown(Shown, 62, "jp.naver.line"));
+        Assert.False(Streaming.AppShown(Shown, 6, "jp.naver.line.android"));     // "Display #62" is not #6
+        // an activity-named task (I=package/activity)
+        Assert.True(Streaming.AppShown(Shown, 0, "jp.co.sharp.android.launcher3"));
+        Assert.False(Streaming.AppShown("", 62, "jp.naver.line.android"));
+        Assert.Equal("dumpsys activity activities | grep -E '^Display #|\\* Task\\{'", Streaming.AppShownCommand);
+        Assert.Equal(0.7, Streaming.BackCheck);
+    }
+
+    static (Rig, FakeFrame, FakeStream) LineOpen()
+    {
+        var r = new Rig();
+        r.Rt.Own = true;
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev("AQ1")]);
+        a.Reg.SaveApps("aq1serial", [new("jp.naver.line.android", "LINE")], "scrcpy");
+        a.LaunchAppAsync("aq1serial", "jp.naver.line.android").Wait();
+        var stream = r.Rt.Children.OfType<FakeStream>().Single();
+        stream.Line("[server] INFO: New display: 1080x2400/420 (id=62)");
+        return (r, r.Frames.Frames[0], stream);
+    }
+
+    static bool Started(FakeStream s, string package) =>
+        s.Sent.Any(m => m.SequenceEqual(ControlMessage.Start(package)));
+
+    public static void BackAtTheFirstScreenStartsTheAppAgain()
+    {
+        var (r, frame, stream) = LineOpen();
+        r.Adb.Answers["shell dumpsys activity activities"] =
+            new AdbResult(0, Shown.Replace("visible=true visibleRequested=true", "visible=false visibleRequested=false"), "", []);
+        // several Backs: one look, after the last
+        frame.PressBack();
+        frame.PressBack();
+        Assert.Equal(1, r.Rt.Timers.Count(t => t.Seconds == Streaming.BackCheck));
+        Assert.False(r.Adb.Called("dumpsys activity activities"));
+        r.Rt.Fire(Streaming.BackCheck);
+        Assert.Equal(1, r.Adb.Calls.Count(c => c.Contains("dumpsys activity activities")));
+        Assert.True(Started(stream, "jp.naver.line.android"), "started again");
+        // as it is: never "+" (stopped first)
+        Assert.False(Started(stream, "+jp.naver.line.android"));
+        Assert.Equal(0, r.Rt.Timers.Count(t => t.Seconds == Streaming.BackCheck));
+    }
+
+    public static void BackWithTheAppStillShownDoesNothing()
+    {
+        var (r, frame, stream) = LineOpen();
+        r.Adb.Answers["shell dumpsys activity activities"] = new AdbResult(0, Shown, "", []);
+        frame.PressBack();
+        r.Rt.Fire(Streaming.BackCheck);
+        Assert.False(Started(stream, "jp.naver.line.android"));
+        // the phone could not be asked: nothing either
+        r.Adb.Answers["shell dumpsys activity activities"] = new AdbResult(1, "", "error: closed", []);
+        frame.PressBack();
+        r.Rt.Fire(Streaming.BackCheck);
+        Assert.False(Started(stream, "jp.naver.line.android"));
+        // closed meanwhile: the look is dropped
+        r.Adb.Answers["shell dumpsys activity activities"] = new AdbResult(0, "Display #62 (activities from top to bottom):\n", "", []);
+        frame.PressBack();
+        frame.UserCloses();
+        var asked = r.Adb.Calls.Count(c => c.Contains("dumpsys activity activities"));
+        r.Rt.Fire(Streaming.BackCheck);
+        Assert.Equal(asked, r.Adb.Calls.Count(c => c.Contains("dumpsys activity activities")));
+        Assert.False(Started(stream, "jp.naver.line.android"));
+    }
+
+    public static void BackCheckNeedsTheDisplayAndOurOwnPicture()
+    {
+        // the server has not said its display yet: nothing is asked
+        var r = new Rig();
+        r.Rt.Own = true;
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        r.Agent.OnDevices([Rig.Dev("AQ1")]);
+        r.Agent.Reg.SaveApps("aq1serial", [new("jp.naver.line.android", "LINE")], "scrcpy");
+        r.Agent.LaunchAppAsync("aq1serial", "jp.naver.line.android").Wait();
+        r.Frames.Frames[0].PressBack();
+        r.Rt.Fire(Streaming.BackCheck);
+        Assert.False(r.Adb.Called("dumpsys activity activities"));
+        // scrcpy.exe's window (KITE_PHONE_SCRCPY=1): no look at all
+        var old = new Rig();
+        old.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        old.Agent.OnDevices([Rig.Dev("AQ1")]);
+        old.Agent.Reg.SaveApps("aq1serial", [new("jp.naver.line.android", "LINE")], "scrcpy");
+        old.Agent.LaunchAppAsync("aq1serial", "jp.naver.line.android").Wait();
+        old.Frames.Frames[0].PressBack();
+        Assert.Equal(0, old.Rt.Timers.Count(t => t.Seconds == Streaming.BackCheck));
     }
 
     public static void ScrcpyWindowsHaveNoQualityMenu()

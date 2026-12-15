@@ -12,7 +12,7 @@
 //
 // Input (scrcpy's defaults: input_manager.c, mouse_sdk.c, keyboard_sdk.c --raw-key-events):
 //   left button   the mouse pointer (SC_POINTER_ID_MOUSE), down / move / up; hover moves when no button
-//   right button  BACK_OR_SCREEN_ON        middle button   HOME
+//   right button  BACK_OR_SCREEN_ON (BackSent when let go)   middle button   HOME
 //   X1 button     APP_SWITCH               X2 button       the notification panel
 //   touch screen  real fingers, several at once (WM_POINTER)
 //   wheel         INJECT_SCROLL_EVENT (a touchpad tuned: Stream/Scrolling.cs)
@@ -66,6 +66,9 @@ internal sealed class StreamPicture : HwndHost
     public Func<int, bool, bool, bool>? KeyFirst;
     /// <summary>The picture lost the keyboard (the key mapper lets go of its fingers).</summary>
     public event Action? FocusLost;
+    /// <summary>Back went to the phone (a right click let go, Back(), or Escape let go, which Android takes as Back
+    /// when the app does not use it): the agent looks once, a moment later, whether the app is still shown.</summary>
+    public event Action? BackSent;
     public bool HasPicture { get; private set; }
     public IPhoneStream Stream => stream;
 
@@ -499,6 +502,7 @@ internal sealed class StreamPicture : HwndHost
     {
         stream.Send(ControlMessage.BackOrScreenOnMsg(KeyAction.Down));
         stream.Send(ControlMessage.BackOrScreenOnMsg(KeyAction.Up));
+        BackSent?.Invoke();
     }
 
     void Mouse(MotionAction action, int x, int y, uint actionButton)
@@ -568,6 +572,8 @@ internal sealed class StreamPicture : HwndHost
             return msg is WM_SYSKEYDOWN or WM_SYSKEYUP;
         var meta = KeyCodes.MetaState(Modifiers(), KeyCodes.IsKeypad(vk, extended));
         Key(up ? KeyAction.Up : KeyAction.Down, key, meta, repeat ? (uint)Math.Max(1, lp & 0xFFFF) : 0);
+        if (up && vk == KeyCodes.VK_ESCAPE)
+            BackSent?.Invoke();
         return true;
     }
 
@@ -708,6 +714,7 @@ internal sealed class StreamPicture : HwndHost
             case WM_RBUTTONUP:
                 if (FromTouch()) return IntPtr.Zero;
                 stream.Send(ControlMessage.BackOrScreenOnMsg(KeyAction.Up));
+                BackSent?.Invoke();
                 return IntPtr.Zero;
             case WM_MBUTTONDOWN:
                 SetFocus(h);

@@ -18,6 +18,13 @@ public sealed record PhoneSettings
     /// <summary>Windows only: start KiteOS Phone in the tray at sign-in (HKCU Run). Default on once a phone is paired.</summary>
     [JsonPropertyName("start_at_sign_in")] public bool StartAtSignIn { get; init; } = true;
     [JsonPropertyName("active")] public string Active { get; init; } = "";
+    /// <summary>The picture quality an app window opens at, in per cent (KiteOS "quality", owner 2026-12-15: "set
+    /// default picture quality for app streaming"); 0 = Automatic (80 %, 100 % on a screen at 100 % scale). The
+    /// window's own quality button still changes that window only.</summary>
+    [JsonPropertyName("quality")] public int Quality { get; init; } = 0;
+
+    /// <summary>Settings' Picture quality: Automatic (0), then the window steps (ServerArgs.QualitySteps).</summary>
+    public static readonly int[] QualityChoices = [0, 100, 90, 80, 70, 60, 50];
 
     /// <summary>The names SetSetting accepts (all booleans).</summary>
     public static readonly string[] BoolNames =
@@ -38,6 +45,8 @@ public sealed record PhoneInfo
     [JsonPropertyName("active")] public bool Active { get; init; }
     /// <summary>Full path of the saved wallpaper JPEG, or "".</summary>
     [JsonPropertyName("wallpaper")] public string Wallpaper { get; init; } = "";
+    /// <summary>{package: its notifications shown here now} (PhoneNotes.Counts): the Apps tab's badges.</summary>
+    [JsonPropertyName("notes")] public IReadOnlyDictionary<string, int> Notes { get; init; } = new Dictionary<string, int>();
     public bool Connected => State == "device";
 }
 
