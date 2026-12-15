@@ -13,6 +13,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using KitePhone.Core;
 using static KitePhone.Win.Native;
 
@@ -43,7 +44,7 @@ internal sealed class LaunchSplash : Window
         Width = SplashLook.Side;
         Height = SplashLook.Side;
         UseLayoutRounding = true;
-        Content = Draw(icon);
+        Content = Draw(icon, turn);
         spin = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(SplashLook.TurnSeconds)) { RepeatBehavior = RepeatBehavior.Forever };
         Timeline.SetDesiredFrameRate(spin, framesPerSecond);
         Loaded += (_, _) => turn.BeginAnimation(RotateTransform.AngleProperty, spin);
@@ -84,7 +85,7 @@ internal sealed class LaunchSplash : Window
 
     /// <summary>KiteOS draw: a soft shadow, the disc in the theme's base colour, the ring's faint track, the turning
     /// arc in the accent colour, and the icon.</summary>
-    Canvas Draw(ImageSource? icon)
+    internal static Canvas Draw(ImageSource? icon, RotateTransform turn)
     {
         const double c = SplashLook.Side / 2;
         var canvas = new Canvas { Width = SplashLook.Side, Height = SplashLook.Side, Background = Brushes.Transparent };
@@ -120,6 +121,51 @@ internal sealed class LaunchSplash : Window
         Canvas.SetTop(image, c - SplashLook.Icon / 2);
         canvas.Children.Add(image);
         return canvas;
+    }
+
+    /// <summary>`KitePhone.exe --splash-preview OUT_DIR [ICON_PNG]` (for CI; not in the usage): the splash drawn off
+    /// screen, no window shown, with the ring part-way round, on a plain light and a plain dark backdrop as the
+    /// light and dark themes give it: OUT_DIR\splash-preview-light.png and -dark.png, at 200 %. 0 when both are
+    /// written; else 1, with the reason in OUT_DIR\splash-preview-error.txt.</summary>
+    internal static int Preview(string outDir, string iconPng)
+    {
+        try
+        {
+            Directory.CreateDirectory(outDir);
+#pragma warning disable WPF0001 // Fluent theme (ThemeMode) is marked experimental in .NET 10
+            var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            foreach (var (mode, name, back) in new[]
+                     {
+                         (ThemeMode.Light, "light", Color.FromRgb(0xC9, 0xD6, 0xE3)),
+                         (ThemeMode.Dark, "dark", Color.FromRgb(0x20, 0x2A, 0x36)),
+                     })
+            {
+                app.ThemeMode = mode;
+#pragma warning restore WPF0001
+                const double room = 240;
+                var splash = Draw(Images.AppIcon(iconPng), new RotateTransform(110, SplashLook.Side / 2, SplashLook.Side / 2));
+                Canvas.SetLeft(splash, (room - SplashLook.Side) / 2);
+                Canvas.SetTop(splash, (room - SplashLook.Side) / 2);
+                var scene = new Canvas { Width = room, Height = room, Background = new SolidColorBrush(back) };
+                scene.Children.Add(splash);
+                scene.Measure(new Size(room, room));
+                scene.Arrange(new Rect(0, 0, room, room));
+                scene.UpdateLayout();
+                var bitmap = new RenderTargetBitmap((int)(room * 2), (int)(room * 2), 192, 192, PixelFormats.Pbgra32);
+                bitmap.Render(scene);
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(bitmap));
+                using var file = File.Create(Path.Combine(outDir, $"splash-preview-{name}.png"));
+                png.Save(file);
+            }
+            return 0;
+        }
+        catch (Exception e)
+        {
+            try { File.WriteAllText(Path.Combine(outDir, "splash-preview-error.txt"), e.ToString()); }
+            catch (Exception) { }
+            return 1;
+        }
     }
 
     static System.Windows.Shapes.Path Circle(double cx, double cy, double r, Color? fill, Color? stroke) => new()

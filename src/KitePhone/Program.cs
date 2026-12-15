@@ -24,6 +24,9 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // CI draws the launch splash off screen (build.ps1): not a command for people
+        if (args.Length >= 2 && args[0] == "--splash-preview")
+            return LaunchSplash.Preview(args[1], args.Length > 2 ? args[2] : "");
         var resident = args.Length == 0 || (args.Length == 1 && args[0] is "--tray");
         if (!resident)
             return Cli.Run(args);

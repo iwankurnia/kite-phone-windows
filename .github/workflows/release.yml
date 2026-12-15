@@ -33,6 +33,13 @@ jobs:
           path: out/KitePhone-*-win-x64.zip
           if-no-files-found: error
 
+      - name: Keep the launch splash's picture
+        uses: actions/upload-artifact@v4
+        with:
+          name: splash-preview
+          path: out/splash-preview-*
+          if-no-files-found: warn
+
       - name: Publish the release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh

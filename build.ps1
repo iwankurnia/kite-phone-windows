@@ -37,6 +37,23 @@ Remove-Item $publish, $folder -Recurse -Force -ErrorAction SilentlyContinue
 dotnet publish $proj -c Release -o $publish -nologo
 if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
 
+# The launch splash drawn off screen (no window), light and dark, for a look without Windows at hand:
+# out\splash-preview-light.png and -dark.png (CI keeps them as the splash-preview artifact)
+Remove-Item (Join-Path $out 'splash-preview-*') -ErrorAction SilentlyContinue
+$icon = Join-Path $root 'src\KitePhone\Assets\KitePhone.png'
+$preview = Start-Process (Join-Path $publish 'KitePhone.exe') -PassThru `
+    -ArgumentList @('--splash-preview', "`"$out`"", "`"$icon`"")
+$null = $preview.Handle                 # keeps the exit code readable
+if (-not $preview.WaitForExit(120000)) {
+    $preview.Kill()
+    Write-Warning 'splash preview took more than two minutes: stopped'
+} elseif ($preview.ExitCode -ne 0) {
+    $why = Join-Path $out 'splash-preview-error.txt'
+    Write-Warning ("splash preview failed: " + $(if (Test-Path $why) { Get-Content $why -Raw } else { "exit $($preview.ExitCode)" }))
+} else {
+    Write-Host "Splash preview: $(Join-Path $out 'splash-preview-light.png'), $(Join-Path $out 'splash-preview-dark.png')"
+}
+
 New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item (Join-Path $publish 'KitePhone.exe') $folder
 Copy-Item (Join-Path $root 'tools\bundle') (Join-Path $folder 'tools') -Recurse
