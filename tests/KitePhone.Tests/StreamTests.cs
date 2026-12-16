@@ -290,6 +290,58 @@ public static class StreamTests
         Assert.Equal(80, r.Frames.Opened[2].Quality);
     }
 
+    // owner, 2026-12-16: the maximum frame rate, and app windows at the bottom right
+    public static void WindowsStreamAtTheChosenFrameRate()
+    {
+        var r = new Rig();
+        r.Rt.Own = true;
+        r.Adb.Props["AQ1"] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev("AQ1")]);
+        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp"), new("com.b.b", "B"), new("com.c.c", "C")], "scrcpy");
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(60, r.Rt.Streams[0].Request.MaxFps);                // a cable, Automatic
+        Assert.Equal("BadSetting", Assert.Throws<PhoneError>(() => a.SetMaxFps(50)).Name);
+        a.SetMaxFps(45);
+        Assert.Equal(45, SettingsStore.Load(r.Places.SettingsFile).MaxFps);
+        Assert.Equal(1, r.Rt.Streams.Count);                             // the open one keeps its own
+        a.LaunchAppAsync("aq1serial", "com.b.b").Wait();
+        Assert.Equal(45, r.Rt.Streams[1].Request.MaxFps);
+        r.Power.Mode = "saving";
+        a.LaunchAppAsync("aq1serial", "com.c.c").Wait();
+        Assert.Equal(45, r.Rt.Streams[2].Request.MaxFps);                // in Battery saver too
+        Assert.True(r.Frames.Opened.All(f => f.AtSide));
+        a.MirrorScreenAsync("aq1serial").Wait();
+        Assert.False(r.Frames.Opened[^1].AtSide);                        // the phone's own screen stays in the middle
+    }
+
+    // KiteOS measure_while_streaming and the laptop's own leg: once a minute while a window streams over Wi-Fi
+    public static void StreamingWindowMeasuresTheLinkOnceAMinute()
+    {
+        var r = new Rig();
+        r.Rt.Own = true;
+        r.Rt.Quality = LinkQuality.FromReplies([8, 9, 8, 10, 9, 8]);
+        r.Rt.Host = new HostLink(144, true);
+        const string serial = "192.168.1.5:4000";
+        r.Adb.Props[serial] = ["AQ1SERIAL", "SH-M30", "17", ""];
+        var a = r.Agent;
+        a.OnDevices([Rig.Dev(serial)]);
+        a.Reg.SaveApps("aq1serial", [new("com.whatsapp", "WhatsApp")], "scrcpy");
+        a.LaunchAppAsync("aq1serial", "com.whatsapp").Wait();
+        Assert.Equal(3_000_000L, r.Rt.Streams[0].Request.BitRate);       // this computer is on 2.4 GHz
+        Assert.Equal(0, r.Rt.Streams[0].Request.VideoBufferMs);
+        var window = r.Rt.Children.OfType<FakeStream>().Single();
+        r.Rt.Quality = LinkQuality.FromReplies([10, 80, 150, 200, 30, 90]);
+        r.Rt.Host = null;
+        window.Line("INFO: 30 fps");
+        Assert.Equal(0, a.StreamSettings("aq1serial").BufferMs);         // measured less than a minute ago
+        r.Rt.Clock += 61;
+        window.Line("INFO: 30 fps");
+        var now = a.StreamSettings("aq1serial");
+        Assert.True(now.BufferMs is >= 80 and <= 250, $"{now.BufferMs}");
+        Assert.Equal("4M", now.Rate);                                    // on a cable now: the phone's unknown speed
+    }
+
     // Back at an app's first screen must not leave its window empty (owner, 2026-12-15). The lines as Android 17
     // (AQUOS sense10) lists them (KiteOS test_phone_client.py SHOWN).
     const string Shown = """

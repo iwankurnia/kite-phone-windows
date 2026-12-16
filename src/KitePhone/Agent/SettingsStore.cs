@@ -26,22 +26,27 @@ internal static class SettingsStore
             Vibrate = B("vibrate", s.Vibrate),
             StartAtSignIn = B("start_at_sign_in", s.StartAtSignIn),
             Active = o["active"] is JsonValue a && a.GetValueKind() == JsonValueKind.String ? a.GetValue<string>() : s.Active,
-            Quality = QualityOf(o["quality"]),
+            Quality = ChoiceOf(o["quality"], PhoneSettings.QualityChoices),
+            MaxFps = ChoiceOf(o["max_fps"], PhoneSettings.FpsChoices),
         };
     }
 
-    /// <summary>Settings' Picture quality as saved: one of PhoneSettings.QualityChoices, else 0 (Automatic).</summary>
-    static int QualityOf(JsonNode? node)
+    /// <summary>A number as saved when it is one of CHOICES, else 0 (Automatic).</summary>
+    static int ChoiceOf(JsonNode? node, int[] choices)
     {
         if (node is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue<int>(out var n) &&
-            Array.IndexOf(PhoneSettings.QualityChoices, n) >= 0)
+            Array.IndexOf(choices, n) >= 0)
             return n;
         return 0;
     }
 
-    /// <summary>Settings' Picture quality (KiteOS SetSetting "quality"); null when it is not one of the choices.</summary>
+    /// <summary>The picture quality app windows open at (KiteOS SetSetting "quality"); null when it is not one of the choices.</summary>
     public static PhoneSettings? WithQuality(PhoneSettings s, int quality) =>
         Array.IndexOf(PhoneSettings.QualityChoices, quality) >= 0 ? s with { Quality = quality } : null;
+
+    /// <summary>The maximum frame rate (KiteOS SetSetting "max_fps"); null when it is not one of the choices.</summary>
+    public static PhoneSettings? WithMaxFps(PhoneSettings s, int fps) =>
+        Array.IndexOf(PhoneSettings.FpsChoices, fps) >= 0 ? s with { MaxFps = fps } : null;
 
     public static void Save(string path, PhoneSettings s) =>
         JsonFiles.Save(path, JsonSerializer.SerializeToNode(s)!);

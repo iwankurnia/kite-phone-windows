@@ -94,6 +94,9 @@ public sealed partial class PhoneAgent : IPhoneAgent
     readonly Dictionary<string, StatusEntry> _status = [];
     internal Dictionary<string, StatusEntry> StatusCache => _status;
     readonly Dictionary<string, LinkQuality> _quality = [];
+    readonly Dictionary<string, List<LinkQuality>> _linkHistory = [];   // the last minutes' measurements (KeepLinkMeasure)
+    readonly Dictionary<string, HostLink?> _hostLink = [];              // this computer's own Wi-Fi leg to the phone
+    readonly HashSet<string> _measuring = [];                           // phones whose link is being measured now
     readonly HashSet<string> _reading = [];
     readonly Dictionary<string, string> _autoChecked = [];
     long _idleTimer;
@@ -412,6 +415,16 @@ public sealed partial class PhoneAgent : IPhoneAgent
         Touch();
         var next = SettingsStore.WithQuality(_settings, quality) ?? throw new PhoneError("BadSetting",
             "Picture quality is 0 (Automatic) or one of " + string.Join(", ", KitePhone.Stream.ServerArgs.QualitySteps) + ".");
+        SaveSettings(next);
+        Changed_();
+    }
+
+    /// <summary>KiteOS m_SetSetting "max_fps": the windows opened from now on (open ones keep theirs).</summary>
+    public void SetMaxFps(int fps)
+    {
+        Touch();
+        var next = SettingsStore.WithMaxFps(_settings, fps) ?? throw new PhoneError("BadSetting",
+            "Maximum frame rate is 0 (Automatic) or one of " + string.Join(", ", PhoneSettings.FpsChoices.Where(f => f > 0)) + ".");
         SaveSettings(next);
         Changed_();
     }

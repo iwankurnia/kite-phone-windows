@@ -1,7 +1,8 @@
 // Demo and checks for the Windows integration (build/win). WinDemo.exe <folder>: every <n>.cmd file dropped
 // into the folder is one command, run in name order on the UI thread; results go to <folder>\log.txt.
 //
-//   stream W H [PKG]   an AppFrame with our own stream (no scrcpy.exe): GPU picture, our input (adb port: KITE_DEMO_ADB_PORT, 5037)
+//   stream W H [PKG]   an AppFrame with our own stream (no scrcpy.exe): GPU picture, our input (adb port: KITE_DEMO_ADB_PORT,
+//                      5037; phone: KITE_DEMO_SERIAL, emulator-5554; frame rate: KITE_DEMO_FPS, 60)
 //   frame W H          an AppFrame for Settings (W x H physical px), scrcpy started as the agent will, adopted
 //   click X Y          left click posted to scrcpy's window (its client coordinates)
 //   button NAME        a title-bar button through UI Automation: back | fit | full | min | max | close
@@ -17,6 +18,7 @@
 //   links-set / links-list / links-remove
 //   toast / toast-history / toast-remove
 //   power / autostart / clip
+//   wifi ADDRESS       this computer's own Wi-Fi link to ADDRESS (HostWifi)
 //   quit
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -258,6 +260,7 @@ public static class Demo
                 Log("power mode: " + p.Mode);
                 p.Dispose();
                 break;
+            case "wifi": Log($"own Wi-Fi to {rest}: {KitePhone.Agent.HostWifi.Read(rest)?.ToString() ?? "none (a cable)"}"); break;
             case "autostart":
                 var au = new Autostart();
                 Log($"autostart before {au.IsOn}");
@@ -303,7 +306,7 @@ public static class Demo
         var (_, _, scale) = frames.Screen();
         var exe = Environment.ProcessPath!;
         frame = (AppFrame)frames.Open(new AppFrameRequest(Paths.AppIdFor("demo1", pkg), pkg, iconPng, w, h, ShowFit: true,
-            FitIsPhone: false, $"\"{exe}\" launch demo1 {pkg}"));
+            FitIsPhone: false, $"\"{exe}\" launch demo1 {pkg}", AtSide: true));
         frame.BackPressed += () => Log("event BackPressed");
         frame.ScrollKey += up => Log($"event ScrollKey up={up}");
         frame.ClosedByUser += () => { Log("event ClosedByUser"); stream?.Stop(); };
@@ -311,7 +314,9 @@ public static class Demo
         var port = Environment.GetEnvironmentVariable("KITE_DEMO_ADB_PORT") is { Length: > 0 } p ? p : "5037";
         var req = new KitePhone.Stream.StreamRequest
         {
-            Serial = "emulator-5554", NewDisplay = $"{w}x{h}/{dpi}", Flex = true, MaxFps = 60, StartApp = pkg,
+            Serial = Environment.GetEnvironmentVariable("KITE_DEMO_SERIAL") ?? "emulator-5554",
+            NewDisplay = $"{w}x{h}/{dpi}", Flex = true, StartApp = pkg,
+            MaxFps = int.TryParse(Environment.GetEnvironmentVariable("KITE_DEMO_FPS"), out var fps) ? fps : 60,
             SystemDecorations = false, ImePolicy = "hide",
             Codec = Environment.GetEnvironmentVariable("KITE_DEMO_CODEC") ?? "h264", VideoBufferMs = int.TryParse(Environment.GetEnvironmentVariable("KITE_DEMO_BUFFER"), out var b) ? b : 0,
         };

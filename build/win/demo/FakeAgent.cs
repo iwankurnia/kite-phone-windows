@@ -40,6 +40,9 @@ internal sealed class FakeAgent : IPhoneAgent
     public void Ping() { }
     public void RestartConnection() { }
     public void SetVolume(string phoneId, int percent) { }
+    public void SetQuality(int quality) => Log($"SetQuality {quality}");
+    public void SetMaxFps(int fps) => Log($"SetMaxFps {fps}");
+    public void QualityMenu(string phoneId, string package) { }
     public Task<string> StartPairingAsync() => Task.FromResult("WIFI:T:ADB;S:kiteos-demo;P:demo;;");
     public void CancelPairing() { }
     public Task PairWithCodeAsync(string address, string code) => Task.CompletedTask;

@@ -11,6 +11,31 @@ namespace KitePhone.Agent;
 internal sealed record LinkQuality(double Rtt, double? Jitter, double Loss)
 {
     public double Time { get; init; }
+    /// <summary>Each reply's round trip, in ms (KiteOS "rtts").</summary>
+    public IReadOnlyList<double> Rtts { get; init; } = [];
+    /// <summary>How much later than the best the slow replies of the last minutes came (Pooled), in ms.</summary>
+    public double? Spread { get; init; }
+
+    /// <summary>KiteOS LINK_MEMORY: how long a measurement counts for the video buffer, in seconds.</summary>
+    public const double Memory = 300;
+
+    /// <summary>KiteOS sessions.link_spread: the 90th percentile less the fastest; null under three replies.</summary>
+    public static double? SpreadOf(IReadOnlyCollection<double> rtts)
+    {
+        if (rtts.Count < 3)
+            return null;
+        var s = rtts.Order().ToList();
+        return s[(int)Math.Round(0.9 * (s.Count - 1), MidpointRounding.ToEven)] - s[0];
+    }
+
+    /// <summary>KiteOS sessions.pooled_quality: the latest measurement, with the spread over every reply of those
+    /// within Memory s of NOW; null without one. The buffer follows what the link did lately, not one ping (owner,
+    /// 2026-12-11: a window opened after six quick replies got no buffer, then frames came 80 to 300 ms late).</summary>
+    public static LinkQuality? Pooled(IEnumerable<LinkQuality> history, double now)
+    {
+        var recent = history.Where(q => now - q.Time <= Memory).ToList();
+        return recent.Count == 0 ? null : recent[^1] with { Spread = SpreadOf(recent.SelectMany(q => q.Rtts).ToList()) };
+    }
 
     /// <summary>Windows has no mdev in ping's summary: the numbers come from each reply's time instead (null = lost).
     /// Jitter is Linux ping's mdev (the replies' standard deviation), so KiteOS's thresholds keep their meaning.
@@ -25,16 +50,17 @@ internal sealed record LinkQuality(double Rtt, double? Jitter, double Loss)
         var loss = Math.Round(100.0 * (replies.Count - got.Count) / replies.Count, 3);
         var avg = got.Average();
         var mdev = Math.Sqrt(Math.Max(0, got.Select(x => x * x).Average() - avg * avg));
-        return new LinkQuality(Math.Round(avg, 3), Math.Round(mdev, 3), loss);
+        return new LinkQuality(Math.Round(avg, 3), Math.Round(mdev, 3), loss) { Rtts = got };
     }
 }
 
 internal static partial class Streaming
 {
-    // KiteOS sessions.PROFILES: (fps, most bit rate)
+    // KiteOS sessions.PROFILES: (fps, most bit rate). Battery saver streams at 30 fps too (owner, 2026-12-11: "on
+    // battery saver cap app stream to 30fps"; was 15), at the same 2 Mbit/s.
     public static readonly IReadOnlyDictionary<string, (int Fps, string Rate)> Profiles = new Dictionary<string, (int, string)>
     {
-        ["full"] = (30, "8M"), ["ac"] = (30, "8M"), ["balanced"] = (30, "4M"), ["saving"] = (15, "2M"),
+        ["full"] = (30, "8M"), ["ac"] = (30, "8M"), ["balanced"] = (30, "4M"), ["saving"] = (30, "2M"),
     };
     public static readonly (int W, int H) PhoneDp = (360, 640);
     /// <summary>KiteOS: title bar, taskbar and a margin, in screen points.</summary>
@@ -45,7 +71,11 @@ internal static partial class Streaming
     public const int CableFps = 60;
     public const string CableRate = "16M", CableAudio = "256K";
     public const int WifiMostMbps = 6;
+    /// <summary>KiteOS HOST_24GHZ_MOST_MBPS: Wi-Fi's most while this computer is on 2.4 GHz (owner, 2026-12-12).</summary>
+    public const int Host24GHzMostMbps = 3;
     public const int WifiVideoBufferMs = 50;
+    /// <summary>KiteOS WIFI_VIDEO_BUFFER_MOST (owner, 2026-12-11; was 150): scrolling feels this much late at worst.</summary>
+    public const int WifiVideoBufferMost = 250;
     public const int AudioBufferMin = 50;
     public const int AudioOutputBuffer = 10;
     public const string EncoderOptions = "priority:int=0,i-frame-interval:int=60,latency:int=1";
@@ -153,15 +183,28 @@ internal static partial class Streaming
     /// <summary>KiteOS sessions.wifi_shaky: jitter over 100 ms or 2 % lost.</summary>
     public static bool WifiShaky(LinkQuality? q) => q is not null && ((q.Jitter is { } j && j > 100) || q.Loss >= 2);
 
-    /// <summary>KiteOS sessions.bit_rate.</summary>
-    public static string BitRate(string mode, string how = "wifi", int? linkMbps = null, LinkQuality? q = null)
+    /// <summary>KiteOS sessions.slower_link: the slower of the phone's sending speed and this computer's own, of those
+    /// known; null when neither is.</summary>
+    public static int? SlowerLink(int? linkMbps, HostLink? host)
+    {
+        int? phone = linkMbps is > 0 ? linkMbps : null, own = host?.Mbps is > 0 ? host.Mbps : null;
+        return phone is { } p && own is { } o ? Math.Min(p, o) : phone ?? own;
+    }
+
+    /// <summary>KiteOS sessions.bit_rate: a cable's 16 Mbit/s; over Wi-Fi a tenth of the slower leg's sending speed (the
+    /// phone's or this computer's own, HOST), 2 to 6 Mbit/s, 3 at most while this computer is on 2.4 GHz.</summary>
+    public static string BitRate(string mode, string how = "wifi", int? linkMbps = null, LinkQuality? q = null,
+        HostLink? host = null)
     {
         if (mode == "saving")
             return Profiles["saving"].Rate;
         if (how == "cable")
             return CableRate;
+        linkMbps = SlowerLink(linkMbps, host);
         var most = int.Parse(Profiles.GetValueOrDefault(mode, Profiles["balanced"]).Rate.TrimEnd('M'));
         var rate = Math.Min(most, linkMbps is null or 0 ? 4 : Math.Min(WifiMostMbps, Math.Max(2, linkMbps.Value / 10)));
+        if (host is { On24GHz: true })
+            rate = Math.Min(rate, Host24GHzMostMbps);
         if (WifiShaky(q))
             rate = Math.Max(2, rate - 2);
         return $"{rate}M";
@@ -188,29 +231,34 @@ internal static partial class Streaming
         return (rate, Math.Max(AudioBufferMin, videoBufferMs));
     }
 
-    /// <summary>KiteOS sessions.stream_profile: (fps, bit rate, video buffer ms).</summary>
+    /// <summary>KiteOS sessions.stream_profile: (fps, bit rate, video buffer ms). MAXFPS (PhoneSettings.FpsChoices) is
+    /// the frame rate whatever the mode and the link (owner, 2026-12-16: "battery saver, poor link and wifi fps only
+    /// apply when I choose automatic"), 0 the connection's own; the bit rate and the buffer stay the connection's.</summary>
     public static (int Fps, string Rate, int BufferMs) StreamProfile(string mode, string how = "wifi", int? linkMbps = null,
-        LinkQuality? q = null)
+        LinkQuality? q = null, HostLink? host = null, int maxFps = 0)
     {
-        var rate = BitRate(mode, how, linkMbps, q);
+        var rate = BitRate(mode, how, linkMbps, q, host);
+        linkMbps = SlowerLink(linkMbps, host);
         int fps;
         if (mode == "saving")
             fps = Profiles["saving"].Fps;
         else if (how != "wifi")
-            return (CableFps, rate, 0);
+            fps = CableFps;
         else
         {
             fps = Profiles.GetValueOrDefault(mode, Profiles["balanced"]).Fps;
             if (WifiPoor(linkMbps, q))
                 fps = Math.Min(fps, 20);
         }
+        if (maxFps > 0)
+            fps = maxFps;
         if (how != "wifi")
             return (fps, rate, 0);
         int buffer;
-        if (q?.Jitter is not { } jitter)
+        if ((q?.Spread ?? q?.Jitter) is not { } late)
             buffer = WifiVideoBufferMs;
         else
-            buffer = jitter < 10 ? 0 : Math.Min(150, Round(jitter / 10.0) * 10);
+            buffer = late < 10 ? 0 : Math.Min(WifiVideoBufferMost, Round(late / 10.0) * 10);
         return (fps, rate, buffer);
     }
 
@@ -224,9 +272,7 @@ internal static partial class Streaming
         int audioBufferMs = AudioBufferMin, bool encoderOptions = true)
     {
         var (modeFps, most) = Profiles.GetValueOrDefault(mode, Profiles["balanced"]);
-        var f = fps ?? modeFps;
-        if (mode == "saving")
-            f = Math.Min(f, modeFps);
+        var f = fps ?? modeFps;             // StreamProfile's, Battery saver's 30 in it
         rate ??= most;
         size ??= DisplaySize();
         var args = new List<string> { "--serial=" + serial, "--new-display=" + size };
@@ -266,9 +312,7 @@ internal static partial class Streaming
         bool encoderOptions = true)
     {
         var (modeFps, most) = Profiles.GetValueOrDefault(mode, Profiles["balanced"]);
-        var f = fps ?? modeFps;
-        if (mode == "saving")
-            f = Math.Min(f, modeFps);
+        var f = fps ?? modeFps;             // StreamProfile's, Battery saver's 30 in it
         var args = new List<string> { "--serial=" + serial };
         if (window is { } w)
             args.Add($"--max-size={Math.Max(w.W, w.H)}");

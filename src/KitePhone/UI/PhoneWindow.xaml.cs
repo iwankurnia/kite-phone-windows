@@ -37,6 +37,9 @@ public sealed partial class PhoneWindow : Window, IPageHost
     readonly FilesPage filesPage;
     readonly ManagePage managePage;
     readonly PillGroup tabs;
+    readonly PictureChoices picture;
+    /// <summary>What Windows' minimise, maximise and close take at the title bar's right end, and a gap.</summary>
+    const double CaptionButtons = 3 * 46 + 6;
     string tab = "apps";
     readonly Button backButton;
 
@@ -66,6 +69,11 @@ public sealed partial class PhoneWindow : Window, IPageHost
         tabs = new PillGroup([("apps", "Apps"), ("photos", "Photos"), ("files", "Files"), ("manage", "Manage")], "apps", "Pages");
         tabs.Changed += ShowTab;
         TabsHost.Content = tabs;
+        picture = new PictureChoices(q => Call(() => agent.SetQuality(q)), f => Call(() => agent.SetMaxFps(f)));
+        PictureHost.Content = picture;
+        PictureHost.Margin = new Thickness(0, 0, CaptionButtons, 0);
+        TitleBar.SizeChanged += (_, _) => FitPicture();
+        tabs.SizeChanged += (_, _) => FitPicture();
 
         toolsPage = BuildTools();
         pairPage = new PairPage(this);
@@ -215,6 +223,8 @@ public sealed partial class PhoneWindow : Window, IPageHost
         phones = active is null ? state.Phones : [active, .. state.Phones.Where(p => p != active)];
         phone = active;
         ShowOther();
+        picture.Show(state.Settings);
+        FitPicture();
         if (!state.Installed) ShowPage("tools");
         else if (phone is null || adding)
         {
@@ -245,9 +255,15 @@ public sealed partial class PhoneWindow : Window, IPageHost
         UpdateTitle();
     }
 
+    void FitPicture()
+    {
+        if (TitleBar.ActualWidth > 0 && tabs.ActualWidth > 0)
+            picture.Fit(TitleBar.ActualWidth, tabs.ActualWidth, CaptionButtons);
+    }
+
     void UpdateTitle()
     {
-        tabs.Visibility = page == "main" ? Visibility.Visible : Visibility.Collapsed;
+        tabs.Visibility = picture.Visibility = page == "main" ? Visibility.Visible : Visibility.Collapsed;
         backButton.Visibility = page == "settings" || (page == "pair" && phone is not null) ? Visibility.Visible : Visibility.Collapsed;
     }
 

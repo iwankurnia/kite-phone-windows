@@ -34,6 +34,7 @@ public static class Cli
           set SETTING on|off                   screen-off, sound, prefer-cable, link, notifications,
                                                clipboard, vibrate, start-at-sign-in
           set picture-quality auto|PER-CENT    what app windows open at: auto, 100, 90, 80, 70, 60 or 50
+          set max-fps auto|FPS                 the most frames a second app windows stream: auto, 60, 45, 30, 20 or 15
           show                                 the Phone window
           start                                start KiteOS Phone in the tray if a phone is paired
           quit                                 quit KiteOS Phone (its windows close, adb stops); returns
@@ -192,6 +193,11 @@ public static class Cli
                     throw new CliError("KitePhone.exe set picture-quality auto|100|90|80|70|60|50", 2);
                 pipe.Call("SetQuality", quality);
                 return 0;
+            case "set" when rest.Length >= 1 && rest[0] == "max-fps":
+                if (rest.Length != 2 || ParseMaxFps(rest[1]) is not { } maxFps)
+                    throw new CliError("KitePhone.exe set max-fps auto|60|45|30|20|15", 2);
+                pipe.Call("SetMaxFps", maxFps);
+                return 0;
             case "set":
                 if (rest.Length != 2 || !Settings.TryGetValue(rest[0], out var name) || rest[1] is not ("on" or "off"))
                     throw new CliError("KitePhone.exe set " + string.Join('|', Settings.Keys) + " on|off", 2);
@@ -217,13 +223,24 @@ public static class Cli
     }
 
     /// <summary>`set picture-quality` WORD: "auto" -> 0 (Automatic), "80" or "80%" -> 80; null for anything else.</summary>
-    internal static int? ParseQuality(string word)
+    internal static int? ParseQuality(string word) => ParseChoice(word.Trim().TrimEnd('%'), PhoneSettings.QualityChoices);
+
+    /// <summary>`set max-fps` WORD: "auto" -> 0 (Automatic), "45" or "45fps" -> 45; null for anything else.</summary>
+    internal static int? ParseMaxFps(string word)
     {
-        word = word.Trim().TrimEnd('%').Trim().ToLowerInvariant();
+        word = word.Trim();
+        if (word.EndsWith("fps", StringComparison.OrdinalIgnoreCase))
+            word = word[..^3];
+        return ParseChoice(word, PhoneSettings.FpsChoices);
+    }
+
+    static int? ParseChoice(string word, int[] choices)
+    {
+        word = word.Trim().ToLowerInvariant();
         if (word is "auto" or "automatic")
             return 0;
         return int.TryParse(word, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var q) &&
-               q > 0 && Array.IndexOf(PhoneSettings.QualityChoices, q) >= 0 ? q : null;
+               q > 0 && Array.IndexOf(choices, q) >= 0 ? q : null;
     }
 
     /// <summary>"KiteOS.Phone.&lt;id&gt;.&lt;pkg&gt;" or KiteOS's "phone.&lt;id&gt;.&lt;pkg&gt;" -> (id, pkg).</summary>

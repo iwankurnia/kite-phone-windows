@@ -92,9 +92,30 @@ internal static class SelfTest
         var vibrate = Named<System.Windows.Controls.Primitives.ToggleButton>(w, "Vibrate");
         Check(vibrate?.IsChecked == true, "ringer shows vibrate");
 
+        // what app windows open at, beside the tabs (owner, 2026-12-16)
+        var picture = DemoMain.Find<PictureChoices>(w).Single();
+        Check(picture.IsVisible && Texts(w).Contains("Auto") && Texts(w).Contains("Auto fps"), "picture choices beside the tabs");
+        agent.SetQuality(70);
+        agent.SetMaxFps(45);
+        Check(Texts(w).Contains("70 %") && Texts(w).Contains("45 fps"), "picture choices follow the state");
+        double Middle(FrameworkElement e) => e.TranslatePoint(new Point(e.ActualWidth / 2, 0), w).X;
+        var pills = DemoMain.Find<PillGroup>(w).First(p => AutomationProperties.GetName(p) == "Pages");
+        double was = w.Width;
+        foreach (var width in new[] { 1400.0, w.MinWidth })
+        {
+            w.Width = width;
+            await Task.Delay(150);
+            double tabsEnd = pills.TranslatePoint(new Point(pills.ActualWidth, 0), w).X;
+            double start = picture.TranslatePoint(new Point(0, 0), w).X, end = start + picture.ActualWidth;
+            Check(Math.Abs(Middle(pills) - Middle((FrameworkElement)w.Content)) < 1.5, $"tabs in the true centre at {width}");
+            Check(start > tabsEnd + 8 && end <= w.ActualWidth - 138, $"picture choices between the tabs and Windows' buttons at {width} (folded: {picture.Folded})");
+        }
+        w.Width = was;
+
         // settings: switches follow the state and set it
         w.OpenSettings(true);
         await Task.Delay(100);
+        Check(!picture.IsVisible && !Texts(w).Contains("Picture quality"), "picture choices only with the tabs, not in settings");
         Check(Texts(w).Contains("Phone settings"), "settings page");
         var sound = Named<CheckBox>(w, "Play the phone's sound here");
         Check(sound?.IsChecked == true, "sound switch follows the state");

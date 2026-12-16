@@ -106,7 +106,7 @@ internal static class Ui
         GInfo = "", GError = "", GPackage = "", GApps = "", GCheck = "",
         GRing = "", GVibrate = "", GMute = "", GPrevious = "", GPlay = "",
         GPause = "", GNext = "", GWifiOff = "", GBatteryUnknown = "", GDownload = "",
-        GSdCard = "\uE7F1", GUsb = "\uE88E";
+        GGauge = "\uEC4A", GSdCard = "\uE7F1", GUsb = "\uE88E";
 
     // KiteOS status.wifi_icon / mobile_icon / battery_icon, as Segoe Fluent glyphs
     public static string WifiGlyph(PhoneStatus? st)

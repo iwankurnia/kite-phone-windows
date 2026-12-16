@@ -1,63 +1,69 @@
 <#
 .SYNOPSIS
-  Draws KiteOS Phone's icon (src\KitePhone\Assets\KitePhone.ico and KitePhone.png): a white circle with one bold
-  gradient phone glyph, the look of the app icon family (Files, Gallery, Weather, Music, Video).
-  Run once after changing the drawing; the result is kept in git.
+  Draws KiteOS Phone's icon (src\KitePhone\Assets\KitePhone.ico and KitePhone.png): a phone in front of an app
+  window, KiteOS's own drawing (kite-shell's icons/KiteOS/scalable/apps/kite-phone.svg, kite-phone 1.3.14; owner,
+  2026-12-15: every app's icon in the style of Start and Task view). The SVG's paths and colours as a WPF drawing, so
+  nothing has to be installed. Run once after changing the drawing; the result is kept in git.
 #>
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName PresentationCore, WindowsBase, PresentationFramework
 $assets = Join-Path $PSScriptRoot '..\src\KitePhone\Assets'
 New-Item -ItemType Directory -Force $assets | Out-Null
 
-function New-IconBitmap([int]$size) {
-    $s = $size / 256.0
-    $bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
-    # white circle with a soft edge line so it reads on white taskbars too
-    $g.FillEllipse([System.Drawing.Brushes]::White, 6 * $s, 6 * $s, 244 * $s, 244 * $s)
-    $edge = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(40, 0, 0, 0)), ([Math]::Max(1, 2 * $s))
-    $g.DrawEllipse($edge, 6 * $s, 6 * $s, 244 * $s, 244 * $s)
-    # the phone: a rounded body with a gradient from KiteOS blue to violet
-    $x = 84 * $s; $y = 46 * $s; $w = 88 * $s; $h = 164 * $s; $r = 22 * $s
-    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $path.AddArc($x, $y, 2 * $r, 2 * $r, 180, 90)
-    $path.AddArc($x + $w - 2 * $r, $y, 2 * $r, 2 * $r, 270, 90)
-    $path.AddArc($x + $w - 2 * $r, $y + $h - 2 * $r, 2 * $r, 2 * $r, 0, 90)
-    $path.AddArc($x, $y + $h - 2 * $r, 2 * $r, 2 * $r, 90, 90)
-    $path.CloseFigure()
-    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.PointF $x, $y),
-        (New-Object System.Drawing.PointF ($x + $w), ($y + $h)),
-        ([System.Drawing.Color]::FromArgb(255, 0, 120, 212)), ([System.Drawing.Color]::FromArgb(255, 122, 76, 230))
-    $g.FillPath($grad, $path)
-    # the screen, cut out in white, and a punch-hole camera
-    $sx = $x + 10 * $s; $sy = $y + 22 * $s; $sw = $w - 20 * $s; $sh = $h - 44 * $s
-    if ($size -ge 32) {
-        $g.FillRectangle([System.Drawing.Brushes]::White, $sx, $sy, $sw, $sh)
-        $dot = 8 * $s
-        $g.FillEllipse([System.Drawing.Brushes]::White, $x + $w / 2 - $dot / 2, $y + 8 * $s, $dot, $dot)
-        # a window on the screen: the phone's app, shown on the computer
-        $win = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 0, 120, 212))
-        $g.FillRectangle($win, $sx + 10 * $s, $sy + 22 * $s, $sw - 20 * $s, 12 * $s)
-        $light = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(70, 0, 120, 212))
-        $g.FillRectangle($light, $sx + 10 * $s, $sy + 34 * $s, $sw - 20 * $s, 50 * $s)
-    } else {
-        $g.FillRectangle([System.Drawing.Brushes]::White, $sx, $sy, $sw, $sh)
-    }
-    $g.Dispose()
-    return $bmp
+$window = 'M34.5 32H63.5A6.5 6.5 0 0 1 70 38.5V63.5A6.5 6.5 0 0 1 63.5 70H34.5A6.5 6.5 0 0 1 28 63.5V38.5A6.5 6.5 0 0 1 34.5 32Z'
+$phone = 'M58.5 28H71.5A7.5 7.5 0 0 1 79 35.5V72.5A7.5 7.5 0 0 1 71.5 80H58.5A7.5 7.5 0 0 1 51 72.5V35.5A7.5 7.5 0 0 1 58.5 28Z'
+$bar = 'M60.5 70.2L69.5 70.2A1.8 1.8 0 0 1 69.5 73.8L60.5 73.8A1.8 1.8 0 0 1 60.5 70.2Z'
+$title = 'M35.5 38.7L42 38.7A1.8 1.8 0 0 1 42 42.3L35.5 42.3A1.8 1.8 0 0 1 35.5 38.7Z'
+
+function Gradient($x1, $y1, $x2, $y2, $from, $to, $end = 1) {
+    "<LinearGradientBrush MappingMode='Absolute' StartPoint='$x1,$y1' EndPoint='$x2,$y2'>" +
+    "<GradientStop Offset='0' Color='$from'/><GradientStop Offset='$end' Color='$to'/></LinearGradientBrush>"
+}
+function Fill($path, $brush) {
+    "<GeometryDrawing Geometry='$path'><GeometryDrawing.Brush>$brush</GeometryDrawing.Brush></GeometryDrawing>"
+}
+# a line along the inside of CLIP
+function Line($path, $clip, $width, $brush) {
+    "<DrawingGroup ClipGeometry='$clip'><GeometryDrawing Geometry='$path'><GeometryDrawing.Pen>" +
+    "<Pen Thickness='$width' LineJoin='Round'><Pen.Brush>$brush</Pen.Brush></Pen>" +
+    "</GeometryDrawing.Pen></GeometryDrawing></DrawingGroup>"
+}
+$white = "<SolidColorBrush Color='#FFFFFF'/>"
+$shade = "<SolidColorBrush Color='#1F2633'/>"
+$xaml = "<DrawingGroup xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+    "<DrawingGroup Opacity='0.31'><DrawingGroup.Transform><TranslateTransform Y='1.615'/></DrawingGroup.Transform>" +
+    (Fill $window $shade) + (Fill $phone $shade) + '</DrawingGroup>' +
+    (Fill $window (Gradient 28 32 70 70 '#95C6F1' '#8BA5E5')) +
+    (Line $window $window 3.4 (Gradient 28 32 42.7 70 '#BFFFFFFF' '#00FFFFFF' 0.6)) +
+    (Line $phone $window 5 $white) + (Fill $phone $white) +
+    (Fill $phone (Gradient 51 28 79 80 '#3F97E6' '#2C5CD0')) +
+    (Line $phone $phone 3.4 (Gradient 51 28 60.8 80 '#BFFFFFFF' '#00FFFFFF' 0.6)) +
+    (Fill $bar $white) + (Fill $title $white) + '</DrawingGroup>'
+$drawing = [System.Windows.Markup.XamlReader]::Parse($xaml)
+
+function New-Png([int]$size) {
+    $visual = New-Object System.Windows.Media.DrawingVisual
+    $dc = $visual.RenderOpen()
+    $k = $size / 64.0
+    # the SVG's own transform: 1.2 times round its middle (54, 54), on a 64 unit square
+    $dc.PushTransform((New-Object System.Windows.Media.MatrixTransform (1.2 * $k), 0, 0, (1.2 * $k),
+        ((32 - 1.2 * 54) * $k), ((32 - 1.2 * 54) * $k)))
+    $dc.DrawDrawing($drawing)
+    $dc.Close()
+    $bmp = New-Object System.Windows.Media.Imaging.RenderTargetBitmap $size, $size, 96, 96, ([System.Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($visual)
+    $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+    $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $ms = New-Object System.IO.MemoryStream
+    $enc.Save($ms)
+    return , $ms.ToArray()
 }
 
-$sizes = 256, 64, 48, 32, 24, 16
+# every size Windows asks for at 100 to 250 %, so none is stretched
+$sizes = 256, 128, 96, 80, 64, 48, 40, 32, 24, 20, 16
 $pngs = @()
-foreach ($size in $sizes) {
-    $bmp = New-IconBitmap $size
-    $ms = New-Object System.IO.MemoryStream
-    $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-    if ($size -eq 256) { $bmp.Save((Join-Path $assets 'KitePhone.png'), [System.Drawing.Imaging.ImageFormat]::Png) }
-    $bmp.Dispose()
-    $pngs += , $ms.ToArray()
-}
+foreach ($size in $sizes) { $pngs += , (New-Png $size) }
+[IO.File]::WriteAllBytes((Join-Path $assets 'KitePhone.png'), $pngs[0])
 
 # ICO with PNG-compressed entries
 $out = New-Object System.IO.MemoryStream

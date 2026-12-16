@@ -23,8 +23,17 @@ public sealed record PhoneSettings
     /// window's own quality button still changes that window only.</summary>
     [JsonPropertyName("quality")] public int Quality { get; init; } = 0;
 
-    /// <summary>Settings' Picture quality: Automatic (0), then the window steps (ServerArgs.QualitySteps).</summary>
+    /// <summary>The most frames a second a window streams (KiteOS "max_fps", owner 2026-12-16: "I also want to set
+    /// maximum fps"); 0 = Automatic (Streaming.StreamProfile: 60 by cable, 30 on Wi-Fi and in Battery saver, 20 on a
+    /// poor link). One chosen is used whatever the power mode and the link.</summary>
+    [JsonPropertyName("max_fps")] public int MaxFps { get; init; } = 0;
+
+    /// <summary>The picture quality choices: Automatic (0), then the window steps (ServerArgs.QualitySteps).</summary>
     public static readonly int[] QualityChoices = [0, 100, 90, 80, 70, 60, 50];
+
+    /// <summary>The maximum frame rate choices: Automatic (0), then KiteOS FPS_STEPS (60 is what Android draws a display
+    /// made for another screen at).</summary>
+    public static readonly int[] FpsChoices = [0, 60, 45, 30, 20, 15];
 
     /// <summary>The names SetSetting accepts (all booleans).</summary>
     public static readonly string[] BoolNames =

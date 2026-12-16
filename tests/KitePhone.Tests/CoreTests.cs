@@ -235,6 +235,34 @@ public static class CoreTests
             Assert.Null(Cli.ParseQuality(bad), bad);
     }
 
+    // Maximum frame rate (owner, 2026-12-16): Automatic (0) or a step
+    public static void MaximumFrameRateSetting()
+    {
+        var path = Path.Combine(Temp.Dir(), "settings.json");
+        SettingsStore.Save(path, new PhoneSettings { MaxFps = 45, Quality = 70 });
+        Assert.True(SettingsStore.Load(path) is { MaxFps: 45, Quality: 70 });
+        Assert.Equal(45, System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!["max_fps"]!.GetValue<int>());
+        File.WriteAllText(path, """{"max_fps": 1000, "quality": 70}""");
+        Assert.True(SettingsStore.Load(path) is { MaxFps: 0, Quality: 70 });
+        Assert.Seq([0, 60, 45, 30, 20, 15], PhoneSettings.FpsChoices);
+        Assert.Null(SettingsStore.WithMaxFps(new PhoneSettings(), 50));
+        Assert.Equal(0, Cli.ParseMaxFps("auto"));
+        Assert.Equal(45, Cli.ParseMaxFps("45"));
+        Assert.Equal(60, Cli.ParseMaxFps("60 fps"));
+        foreach (var bad in new[] { "0", "50", "", "fast", "-15", "60%" })
+            Assert.Null(Cli.ParseMaxFps(bad), bad);
+    }
+
+    // at the bottom right, above the taskbar (KiteOS test_side_card_places; owner, 2026-12-16)
+    public static void SideCardPlaces()
+    {
+        Assert.Equal((1366 - 8 - 394, 720 - 8 - 600), SideCard.Spot(394, 600, 0, 40, 1366, 680, 1.0));
+        Assert.Equal((1366 - 8 - 802, 720 - 8 - 433), SideCard.Spot(802, 433, 0, 40, 1366, 680, 1.0));    // landscape
+        Assert.Equal((2880 - 12 - 600, 1728 - 12 - 1400), SideCard.Spot(600, 1400, 0, 0, 2880, 1728, 1.5)); // 8 points at 150 %
+        Assert.Equal((-8 - 400, 1040 - 8 - 800), SideCard.Spot(400, 800, -1920, 0, 1920, 1040, 1.0));     // a screen at the left
+        Assert.Equal((0, 40), SideCard.Spot(1500, 900, 0, 40, 1366, 680, 1.0));                            // too large: its title bar shows
+    }
+
     // the Apps tab's badges and the quiet notifications' time (KiteOS sessions.note_counts / badge_text)
     public static void NoteBadgesAndTimes()
     {

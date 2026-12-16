@@ -95,6 +95,12 @@ internal sealed class FakeAgent : IPhoneAgent
         Set(State with { Settings = s });
     }
 
+    public void SetQuality(int quality) => Set(State with { Settings = State.Settings with { Quality = quality } });
+    public void SetMaxFps(int fps) => Set(State with { Settings = State.Settings with { MaxFps = fps } });
+    public void QualityMenu(string phoneId, string package) { }
+    public void SetVolume(string phoneId, int level) { }
+    public void RestartConnection() { }
+
     public PhoneStatus? GetPhoneStatus(string phoneId)
     {
         StatusReads++;

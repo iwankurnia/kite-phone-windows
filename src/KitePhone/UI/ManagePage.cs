@@ -318,6 +318,13 @@ internal sealed class AppRowView : Grid
         DataContextChanged += (_, _) => Show();
     }
 
+    /// <summary>Another scale: the icon read again at the new screen's pixels.</summary>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Show();
+    }
+
     void Show()
     {
         if (DataContext is not AppRow r) return;

@@ -12,7 +12,7 @@ public static class StreamingTests
     public static void ScrcpyArgs()
     {
         var a = Streaming.ScrcpyArgs("emulator-5554", "com.whatsapp", "WhatsApp", "saving");
-        foreach (var x in new[] { "--serial=emulator-5554", "--start-app=com.whatsapp", "--max-fps=15", "--new-display=360x640/160",
+        foreach (var x in new[] { "--serial=emulator-5554", "--start-app=com.whatsapp", "--max-fps=30", "--new-display=360x640/160",
                      "--flex-display", "--no-vd-system-decorations", "--keyboard=sdk", "--raw-key-events", "--display-ime-policy=hide",
                      "--window-title=WhatsApp" })
             Assert.True(a.Contains(x), x);
@@ -128,22 +128,81 @@ public static class StreamingTests
         Assert.Null(LinkQuality.FromReplies([]));
         var steady = LinkQuality.FromReplies([4, 4, 4, 4, 4, 4])!;
         Assert.True(steady.Jitter == 0 && steady.Loss == 0);
+        Assert.Seq([10.0, 20.0, 30.0, 20.0, 20.0], q.Rtts);
+    }
+
+    // the video buffer from the last five minutes' replies, not from one ping (KiteOS link_spread, pooled_quality)
+    public static void BufferFollowsTheLastMinutes()
+    {
+        Assert.Null(LinkQuality.SpreadOf([5, 9]));                       // too few to say
+        Assert.Equal(90.0, LinkQuality.SpreadOf([10, 12, 14, 11, 13, 15, 100, 300, 12, 11, 10]));
+        static LinkQuality At(double time, params double?[] rtts) => LinkQuality.FromReplies(rtts)! with { Time = time };
+        var rough = At(1000, 10, 80, 150, 200, 30, 90);
+        var calm = At(1100, 8, 9, 8, 10, 9, 8);
+        Assert.Null(LinkQuality.Pooled([], 1100));
+        var pooled = LinkQuality.Pooled([rough, calm], 1100)!;
+        Assert.Equal(calm.Rtt, pooled.Rtt);                              // the latest measurement ...
+        Assert.Equal(142.0, pooled.Spread);                              // ... with the spread of both (150 less 8)
+        Assert.Equal(0, Streaming.StreamProfile("ac", "wifi", 400, calm).BufferMs);
+        Assert.Equal(140, Streaming.StreamProfile("ac", "wifi", 400, pooled).BufferMs);
+        Assert.Equal(1.0, LinkQuality.Pooled([rough, calm], 1301)!.Spread);   // the rough one is over five minutes old
+        Assert.Equal(250, Streaming.StreamProfile("ac", "wifi", 400, pooled with { Spread = 900 }).BufferMs);
+    }
+
+    // this computer's own Wi-Fi leg (KiteOS slower_link, on_24ghz; owner, 2026-12-12)
+    public static void BitRateFollowsTheSlowerWifiLeg()
+    {
+        Assert.Equal(40, Streaming.SlowerLink(259, new HostLink(40, true)));
+        Assert.Equal(30, Streaming.SlowerLink(30, new HostLink(520, false)));
+        Assert.Equal(30, Streaming.SlowerLink(30, null));
+        Assert.Equal(520, Streaming.SlowerLink(null, new HostLink(520, false)));
+        Assert.Null(Streaming.SlowerLink(null, new HostLink(null, false)));
+        Assert.Equal("6M", Streaming.BitRate("ac", "wifi", 259, Clean, new HostLink(520, false)));
+        Assert.Equal("4M", Streaming.BitRate("ac", "wifi", 259, Clean, new HostLink(45, false)));
+        Assert.Equal("3M", Streaming.BitRate("ac", "wifi", 259, Clean, new HostLink(144, true)));       // on 2.4 GHz
+        Assert.Equal("16M", Streaming.BitRate("ac", "cable", null, null, new HostLink(11, true)));
+        Assert.Equal("2M", Streaming.BitRate("saving", "wifi", 259, Clean, new HostLink(520, false)));
+        Assert.Equal((20, "2M", 0), Streaming.StreamProfile("ac", "wifi", 390, Clean, new HostLink(11, true)));   // a poor one
+        // Windows' numbers: channel 1 to 14 is 2.4 GHz, unless it is too fast for it (6 GHz counts from 1 again)
+        Assert.Equal(new HostLink(144, true), HostWifi.Link(144, 6));
+        Assert.Equal(new HostLink(520, false), HostWifi.Link(520, 40));
+        Assert.Equal(new HostLink(2400, false), HostWifi.Link(2400, 5));
+        Assert.Equal(new HostLink(null, false), HostWifi.Link(0, null));
+    }
+
+    // owner, 2026-12-16: a rate chosen is used in every mode and on every link
+    public static void MaximumFrameRate()
+    {
+        static int Fps(string mode, string how, int most, int link = 390) =>
+            Streaming.StreamProfile(mode, how, link, Clean, maxFps: most).Fps;
+        foreach (var mode in new[] { "ac", "full", "balanced" })
+        {
+            Assert.Equal((30, 60), (Fps(mode, "wifi", 0), Fps(mode, "cable", 0)), mode);          // automatic: as before
+            Assert.Seq([60, 45, 15], new[] { 60, 45, 15 }.Select(m => Fps(mode, "wifi", m)));     // up as well as down
+            Assert.Seq([60, 30, 15], new[] { 60, 30, 15 }.Select(m => Fps(mode, "cable", m)));
+        }
+        Assert.Equal((30, 30, 20), (Fps("saving", "wifi", 0), Fps("saving", "cable", 0), Fps("ac", "wifi", 0, 11)));
+        Assert.Equal((60, 60, 60), (Fps("saving", "wifi", 60), Fps("saving", "cable", 60), Fps("ac", "wifi", 60, 11)));
+        // the rest of the profile is the connection's
+        Assert.Equal((60, "2M", 0), Streaming.StreamProfile("saving", "wifi", 390, Clean, maxFps: 60));
+        Assert.True(Streaming.ScrcpyArgs("s", "com.x", "X", "saving", fps: 60).Contains("--max-fps=60"));
+        Assert.True(Streaming.MirrorArgs("s", "P", "saving", fps: 60).Contains("--max-fps=60"));
     }
 
     public static void StreamAdjustsToTheConnection()
     {
         Assert.Equal((30, "6M", 60), Streaming.StreamProfile("ac", "wifi", 65, Infinix));
         Assert.Equal((60, "16M", 0), Streaming.StreamProfile("ac", "cable"));
-        Assert.Equal((15, "2M", 0), Streaming.StreamProfile("saving", "cable"));
+        Assert.Equal((30, "2M", 0), Streaming.StreamProfile("saving", "cable"));
         Assert.Equal((30, "6M", 0), Streaming.StreamProfile("ac", "wifi", 400, Clean));
         Assert.Equal((30, "6M", 20), Streaming.StreamProfile("ac", "wifi", 80, new LinkQuality(0, 20.0, 0.0)));
-        Assert.Equal((30, "4M", 150), Streaming.StreamProfile("ac", "wifi", 65, new LinkQuality(150.0, 180.0, 3.0)));
+        Assert.Equal((30, "4M", 180), Streaming.StreamProfile("ac", "wifi", 65, new LinkQuality(150.0, 180.0, 3.0)));
         Assert.Equal((20, "2M", 40), Streaming.StreamProfile("ac", "wifi", 19, new LinkQuality(90.0, 40.0, 6.0)));
-        Assert.Equal((15, "2M", 60), Streaming.StreamProfile("saving", "wifi", 65, Infinix));
+        Assert.Equal((30, "2M", 60), Streaming.StreamProfile("saving", "wifi", 65, Infinix));
         Assert.Equal((30, "4M", 50), Streaming.StreamProfile("ac", "wifi", null, null));
         var a = Streaming.ScrcpyArgs("s", "com.x", "X", "ac", fps: 20, rate: "2M", bufferMs: 40);
         Assert.True(a.Contains("--max-fps=20") && a.Contains("--video-bit-rate=2M") && a.Contains("--video-buffer=40"));
-        Assert.True(Streaming.ScrcpyArgs("s", "com.x", "X", "saving", fps: 30).Contains("--max-fps=15"));
+        Assert.True(Streaming.ScrcpyArgs("s", "com.x", "X", "saving").Contains("--max-fps=30"));
     }
 
     public static void AudioFollowsTheConnectionAndThePicture()

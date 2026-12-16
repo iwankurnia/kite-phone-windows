@@ -114,6 +114,9 @@ internal class AgentRuntime
         return LinkQuality.FromReplies(replies);
     }
 
+    /// <summary>KiteOS host_wifi: this computer's own Wi-Fi link to the phone at HOST, null over a cable.</summary>
+    public virtual HostLink? ReadHostWifi(string host) => HostWifi.Read(host);
+
     /// <summary>KiteOS ping_once: one ping, its round trip in ms, or null.</summary>
     public virtual int? PingOnce(string host)
     {

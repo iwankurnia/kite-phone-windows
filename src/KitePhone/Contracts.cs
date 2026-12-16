@@ -38,9 +38,12 @@ public interface IPhoneAgent
     void Forget(string phoneId);
     void Disconnect(string phoneId);
     void SetSetting(string name, bool value);
-    /// <summary>Settings' Picture quality: what app windows open at from now on, 0 (Automatic) or a step of
+    /// <summary>Picture quality: what app windows open at from now on, 0 (Automatic) or a step of
     /// ServerArgs.QualitySteps (KiteOS SetSetting "quality"); BadSetting for anything else.</summary>
     void SetQuality(int quality);
+    /// <summary>Maximum frame rate of the app windows opened from now on: 0 (Automatic) or one of
+    /// PhoneSettings.FpsChoices (KiteOS SetSetting "max_fps"); BadSetting for anything else.</summary>
+    void SetMaxFps(int fps);
     /// <summary>Cached status (10 s fresh); a background read is started when older. Null until first read.</summary>
     PhoneStatus? GetPhoneStatus(string phoneId);
     void Reconnect(string phoneId);
@@ -126,7 +129,8 @@ public sealed record AppFrameRequest(
     string RelaunchCommand,  // command line Windows uses when the taskbar button is pinned and clicked
     int Quality = 0,         // picture quality in per cent (ServerArgs.QualitySteps); the quality button shows
                              // with our own picture only
-    int SplashFps = 30);     // the launch splash's frame rate (SplashLook.FrameRate: 15 in Battery saver)
+    int SplashFps = 30,      // the launch splash's frame rate (SplashLook.FrameRate: 15 in Battery saver)
+    bool AtSide = false);    // opens at the bottom right (SideCard): an app's window, not the phone's own screen
 
 public interface IAppFrame
 {

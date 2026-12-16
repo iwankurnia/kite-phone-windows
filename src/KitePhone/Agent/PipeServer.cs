@@ -252,6 +252,7 @@ public sealed class PipeServer : IDisposable
             case "Disconnect": agent.Disconnect(Str(a, 0, "phone")); return null;
             case "SetSetting": agent.SetSetting(Str(a, 0, "name"), Bool(a, 1, "value")); return null;
             case "SetQuality": agent.SetQuality(Int(a, 0, "quality")); return null;
+            case "SetMaxFps": agent.SetMaxFps(Int(a, 0, "fps")); return null;
             case "Keys": return JsonValue.Create(PhoneKeymap.Describe?.Invoke() ?? "No phone windows are open.\n");
             case "GetPhoneStatus": return Node(agent.GetPhoneStatus(Str(a, 0, "phone")));
             case "Reconnect": agent.Reconnect(Str(a, 0, "phone")); return null;

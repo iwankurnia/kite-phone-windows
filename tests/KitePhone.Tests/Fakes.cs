@@ -153,6 +153,9 @@ internal sealed class FakeRuntime() : AgentRuntime(null)
         new(0, Encoding.UTF8.GetBytes(ToolOutput), "");
 
     public override LinkQuality? MeasureLink(string host) => Quality;
+    /// <summary>This computer's own Wi-Fi link (null: it is on a cable).</summary>
+    public HostLink? Host;
+    public override HostLink? ReadHostWifi(string host) => Host;
     public override int? PingOnce(string host) => 7;
     public override IntPtr FindWindow(int pid) => Window;
     /// <summary>The scrcpy.exe path unless a test turns our own client on.</summary>

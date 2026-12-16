@@ -114,6 +114,14 @@ internal sealed class AppsPage : UserControl
         return b;
     }
 
+    /// <summary>The window went to a screen of another scale: the icons read again at its pixels (KiteOS 1.3.15:
+    /// sharp on every screen).</summary>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        if (phone is not null) Fill(force: true);
+    }
+
     /// <summary>The icon of a package of the phone in use, for What is playing.</summary>
     public string IconOf(string package) => apps.FirstOrDefault(a => a.Package == package)?.Icon ?? "";
 

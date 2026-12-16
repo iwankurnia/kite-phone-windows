@@ -35,6 +35,7 @@
     <Compile Include="../../../src/KitePhone/Keys/**/*.cs" />
     <Compile Include="../../../src/KitePhone/Agent/Places.cs" />
     <Compile Include="../../../src/KitePhone/Agent/Processes.cs" />
+    <Compile Include="../../../src/KitePhone/Agent/HostWifi.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 

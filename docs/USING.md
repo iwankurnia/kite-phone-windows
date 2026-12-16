@@ -63,7 +63,8 @@ KitePhone help                    # every command
   debugging on whenever it joins Wi-Fi, so the computer finds it again by itself.
 - Open an app from Start or from the Phone app. Opening it again brings its window forward.
   The app's icon shows at once, on a round backdrop with a ring turning round it (and in the taskbar), and the
-  app's window opens in its place, centred on it, when the phone has started the app. If nothing comes within
+  app's window opens in its place, centred on it, when the phone has started the app. Windows open at the bottom
+  right of the screen, just above the taskbar; drag them anywhere. If nothing comes within
   20 seconds the window shows "Could not open <app>." with a Close button.
   Closing the window closes the app on the phone too (it leaves the phone's recent apps), unless the phone's
   own screen is showing it.
@@ -81,9 +82,19 @@ KitePhone help                    # every command
 - **Picture quality:** the gauge button (left of the keyboard button) opens a menu of steps, 100 % to 50 %. The
   phone then draws that share of the window's pixels and Windows scales the picture up: the layout stays the
   same, the picture gets softer and the phone and Wi-Fi carry less. The app reopens at the step you chose (about
-  a second). It is for that window only: every app opens at **Picture quality** in Phone settings next time
+  a second). It is for that window only: every app opens at the Phone app's **picture quality** next time
   (**Automatic**: 80 %, or 100 % on a screen at 100 % scale, where 80 % would be under one pixel a point).
   `KitePhone quality APP-ID` opens the same menu. Not in scrcpy's windows (`KITE_PHONE_SCRCPY=1`).
+- **What app windows open at:** the two drop-downs at the top right of the Phone app, beside the tabs (one button
+  with both when there is no room).
+  - **Picture quality:** **Automatic** (80 %, 100 % on a screen at 100 % scale) or 100 % down to 50 %. Lower is
+    lighter on the phone's battery and the Wi-Fi. A window's own quality button still changes that window only.
+    From a terminal: `KitePhone set picture-quality 70` (or `auto`).
+  - **Maximum frame rate:** **Automatic** (60 by cable, 30 on Wi-Fi and in Battery saver, 20 on a poor link) or
+    60, 45, 30, 20 or 15 fps. A rate you choose is always used, in Battery saver and on a poor link too.
+    From a terminal: `KitePhone set max-fps 45` (or `auto`).
+
+  Both count for the windows you open from then on; open ones stay as they are.
 - **The phone's own screen:** click the phone in the Phone app (it shows your wallpaper) or choose **Phone screen**
   in Start: its whole screen in a window. A locked phone shows its lock screen there, and you can unlock it
   in the window while the phone itself stays dark; closing the window locks it again.
@@ -156,9 +167,6 @@ Open **KiteOS Phone** and click **Phone settings**.
   [When the phone is locked](#when-the-phone-is-locked)), and this matters only before its setup is finished.
 - **Play the phone's sound here:** the phone's sound plays here for the whole connection. Turn it off to keep
   the sound on the phone. From a terminal: `KitePhone set sound off`.
-- **Picture quality:** what every app window opens at: **Automatic** (80 %, 100 % on a screen at 100 % scale)
-  or 100 % down to 50 %. Lower is lighter on the phone's battery and the Wi-Fi. A window's own quality button
-  still changes that window only. From a terminal: `KitePhone set picture-quality 70` (or `auto`).
 - **Shared with this computer:** **Phone notifications**, **Share the clipboard** and **Vibrate while
   connected** (all on at first). Phone notifications needs the companion's notification access on the phone,
   which KiteOS Phone gives it over adb (and takes back when you switch this off).
@@ -194,7 +202,7 @@ would stay empty. KiteOS Phone tells you when that is the case.
   adb reports changes). With **Phone** off nothing waits: adb is stopped after a few idle minutes. While the
   phone is connected three idle processes wait for its notifications and the two clipboards (no polling: each
   is told when something changes). Each open window costs about as much as a video playing. In Battery saver
-  the windows run at a lower frame rate and quality.
+  the windows stream at 2 Mbit/s and at most 30 frames a second (unless you choose a frame rate yourself).
 - **Phone:** each open window encodes video, and the screen stays awake while windows are open. The
   notification listener and the clipboard bridge only wait. Turn on **Turn off the phone's screen** to save
   the phone's battery.

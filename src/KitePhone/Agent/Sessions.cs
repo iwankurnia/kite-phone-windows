@@ -192,7 +192,7 @@ public sealed partial class PhoneAgent
         try
         {
             frame = _frames.Open(new AppFrameRequest(appId, s.Label, icon, w, h, !isScreen, !follow, relaunch,
-                Rt.OwnPicture ? s.Quality.Value : 0, SplashLook.FrameRate(PowerMode)));
+                Rt.OwnPicture ? s.Quality.Value : 0, SplashLook.FrameRate(PowerMode), AtSide: !isScreen));
         }
         catch (Exception e)
         {
@@ -437,22 +437,59 @@ public sealed partial class PhoneAgent
         if (how == "wifi" && (q is null || Rt.Now - q.Time > QualityFresh))
             Rt.Background(() => MeasureLink(phoneId));
         var mode = PowerMode;
-        var (fps, rate, bufferMs) = Streaming.StreamProfile(mode, how, linkMbps, q);
-        var (audioRate, audioBufferMs) = Streaming.AudioSettings(how, linkMbps, q, bufferMs, mode);
+        // the slower Wi-Fi leg: the phone's or this computer's own (owner, 2026-12-12)
+        var host = how == "wifi" ? _hostLink.GetValueOrDefault(phoneId) : null;
+        var (fps, rate, bufferMs) = Streaming.StreamProfile(mode, how, linkMbps, q, host, _settings.MaxFps);
+        var (audioRate, audioBufferMs) = Streaming.AudioSettings(how, Streaming.SlowerLink(linkMbps, host), q, bufferMs, mode);
         return new Streaming.StreamSettings(fps, rate, bufferMs, audioRate, audioBufferMs);
     }
 
-    /// <summary>KiteOS measure_link: six pings to the phone over Wi-Fi (about a second).</summary>
+    /// <summary>KiteOS measure_link: six pings to the phone over Wi-Fi (about a second), kept with the last few
+    /// minutes' for the video buffer, and this computer's own Wi-Fi link, which the pings cross.</summary>
     void MeasureLink(string phoneId)
     {
         var host = Host(Reg.Get(phoneId)?.Address ?? "");
         if (host.Length == 0)
             return;
+        var own = Rt.ReadHostWifi(host);
+        Rt.Post(() => _hostLink[phoneId] = own);
         if (Rt.MeasureLink(host) is { } q)
         {
             var now = Rt.Now;
-            Rt.Post(() => _quality[phoneId] = q with { Time = now });
+            Rt.Post(() => KeepLinkMeasure(phoneId, q with { Time = now }));
         }
+    }
+
+    /// <summary>KiteOS keep_link_measure.</summary>
+    void KeepLinkMeasure(string phoneId, LinkQuality q)
+    {
+        var history = _linkHistory.GetValueOrDefault(phoneId, []);
+        history.RemoveAll(x => q.Time - x.Time > LinkQuality.Memory);
+        history.Add(q);
+        _linkHistory[phoneId] = history;
+        _quality[phoneId] = LinkQuality.Pooled(history, q.Time) ?? q;
+    }
+
+    /// <summary>KiteOS measure_while_streaming: while a window streams over Wi-Fi the link is measured again once it is
+    /// QualityFresh s old (six pings a minute: the radio is busy with the stream anyway), so the next window's buffer
+    /// follows what the link did lately. An open window keeps its own. Driven by the frame-rate lines, no timer.</summary>
+    void MeasureWhileStreaming(string phoneId)
+    {
+        if (_measuring.Contains(phoneId) || _live.GetValueOrDefault(phoneId) is not { Wifi: true } ||
+            (_quality.GetValueOrDefault(phoneId) is { } q && Rt.Now - q.Time <= QualityFresh))
+            return;
+        _measuring.Add(phoneId);
+        Rt.Background(() =>
+        {
+            try
+            {
+                MeasureLink(phoneId);
+            }
+            finally
+            {
+                Rt.Post(() => _measuring.Remove(phoneId));
+            }
+        });
     }
 
     void OnSessionLine(Session s, IChildProcess? proc, string line)
@@ -463,6 +500,7 @@ public sealed partial class PhoneAgent
         {
             s.Fps = fps;                  // not kept in the log: it would push errors out
             s.FpsAt = Rt.Now;
+            MeasureWhileStreaming(s.PhoneId);
             return;
         }
         if (Streaming.NewDisplayId(line) is { } id)

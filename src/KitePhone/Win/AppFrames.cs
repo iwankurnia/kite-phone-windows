@@ -10,7 +10,8 @@
 // - Until the first picture (or scrcpy's window) comes, the frame waits out of sight (cloaked: DWM still draws
 //   it, so the picture starts as usual) and KiteOS's kite-phone-splash shows in its place: only the app's icon
 //   on a round backdrop with a ring turning round it (LaunchSplash.cs; owner, 2026-12-15: "show loading only
-//   with app icon"), centred where the picture will be, so the window opens centred on the icon. After
+//   with app icon"), centred where the picture will be, so the window opens centred on the icon: at the bottom right
+//   of the screen, above the taskbar (Core/SideCard.cs; owner, 2026-12-16), the phone's own screen in the middle. After
 //   LONGEST_S (20 s) without a picture the frame shows itself with "Could not open <name>." and a Close button.
 //   Should Windows refuse to cloak it, the frame shows at once with the icon, name and spinner inside, as before.
 using System.Text.RegularExpressions;
@@ -309,8 +310,8 @@ public sealed partial class AppFrame : IAppFrame
         return b;
     }
 
-    /// <summary>Opens the window: identity first (before it is ever shown), then the size asked for, centred
-    /// on the work area of the monitor under the pointer.</summary>
+    /// <summary>Opens the window: identity first (before it is ever shown), then the size asked for, in its
+    /// place on the monitor under the pointer (Place).</summary>
     internal void Show()
     {
         hwnd = new WindowInteropHelper(win).EnsureHandle();
@@ -411,6 +412,8 @@ public sealed partial class AppFrame : IAppFrame
             req.Title, ico == "" ? null : ico + ",0");
     }
 
+    /// <summary>An app's window to the bottom right of the work area (SideCard), the phone's own screen to its middle.
+    /// What shows of the window is its client area: the resize borders round it are invisible.</summary>
     void Place()
     {
         var (_, work, scale) = MonitorInfo(MonitorUnderCursor());
@@ -423,9 +426,10 @@ public sealed partial class AppFrame : IAppFrame
             GetWindowRect(hwnd, out var wr);
             GetClientRect(hwnd, out var cr);
             int extraW = Math.Max(0, wr.Width - cr.Width), extraH = Math.Max(0, wr.Height - cr.Height);
-            int x = work.Left + (work.Width - cw) / 2 - extraW / 2;
-            int y = work.Top + (work.Height - ch) / 2;
-            SetWindowPos(hwnd, IntPtr.Zero, x, y, cw + extraW, ch + extraH, SWP_NOZORDER | SWP_NOACTIVATE);
+            var (x, y) = req.AtSide
+                ? SideCard.Spot(cw, ch, work.Left, work.Top, work.Width, work.Height, scale)
+                : (work.Left + (work.Width - cw) / 2, work.Top + (work.Height - ch) / 2);
+            SetWindowPos(hwnd, IntPtr.Zero, x - extraW / 2, y, cw + extraW, ch + extraH, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
 
